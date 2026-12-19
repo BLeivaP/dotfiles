@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Selector rápido de historial del portapapeles (cliphist + rofi estilo CyberArch)
+set -u
+
+if [ "${1:-}" = "clear" ]; then
+    wl-copy -c >/dev/null 2>&1 || true
+    cliphist wipe >/dev/null 2>&1 || true
+    exit 0
+fi
+
+# Asegurar que el watcher esté activo
+if ! pgrep -f 'wl-paste.*cliphist store' >/dev/null 2>&1; then
+    nohup wl-paste --type text --watch cliphist store >/dev/null 2>&1 &
+    nohup wl-paste --type image --watch cliphist store >/dev/null 2>&1 &
+fi
+
+LIST="$(cliphist list 2>/dev/null | head -n 40)"
+if [ -z "$LIST" ]; then
+    exit 0
+fi
+
+CHOICE="$(printf '%s\n' "$LIST" | rofi -dmenu -i -p "CLIPBOARD" \
+    -theme-str 'window { width: 620px; background-color: #060a10eb; border: 1px; border-color: #5ef4f8cc; border-radius: 2px; }' \
+    -theme-str 'mainbox { background-color: transparent; padding: 10px; }' \
+    -theme-str 'inputbar { background-color: #0d1622cc; text-color: #5ef4f8; padding: 8px 10px; margin: 0 0 8px 0; border: 1px; border-color: #5ef4f855; }' \
+    -theme-str 'prompt { text-color: #ff2a3a; margin: 0 10px 0 0; }' \
+    -theme-str 'entry { text-color: #e1e8f2; placeholder: "BUSCAR EN PORTAPAPELES..."; placeholder-color: #708090; }' \
+    -theme-str 'listview { background-color: transparent; lines: 10; spacing: 3px; scrollbar: false; }' \
+    -theme-str 'element { background-color: transparent; text-color: #c8d4e3; padding: 6px 8px; }' \
+    -theme-str 'element selected { background-color: #5ef4f826; text-color: #ffffff; border: 1px; border-color: #5ef4f8aa; }' \
+    -theme-str 'element-text { background-color: transparent; text-color: inherit; }' 2>/dev/null)" || exit 0
+
+[ -n "$CHOICE" ] || exit 0
+printf '%s\n' "$CHOICE" | cliphist decode | wl-copy

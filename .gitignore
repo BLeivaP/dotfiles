@@ -1,0 +1,17 @@
+# Caches & runtime files
+__pycache__/
+*.pyc
+.cache/
+*.log
+*.pid
+*.bak
+*.backup
+.DS_Store
+
+# Personal / machine-specific CyberArch state
+cyberarch/city.json
+cyberarch/update.json
+cyberarch/wallpaper.lua
+cyberarch/login_colors.json
+cyberarch/gtk.css
+cyberarch/user_colors.lua

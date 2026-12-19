@@ -1,0 +1,24 @@
+local wm = {}
+local t = {}
+wm["wmOpacity"] = true
+t["wmOpacity"] = true
+wm["wmOpacityVal"] = 0.94
+t["wmOpacityVal"] = true
+wm["wmOpacityMode"] = "off"
+wm["wmOpacityApps"] = ""
+wm["wmGlow"] = true
+wm["wmGlowRange"] = 0
+t["wmGlowRange"] = true
+wm["wmGlowRp"] = 1
+wm["wmShadow"] = true
+wm["wmShadowColor"] = ""
+wm["wmShadowAlpha"] = 38
+wm["wmShadowRange"] = 6
+wm["wmBorders"] = true
+wm["wmBorderSize"] = 1
+wm["wmBorderColor"] = ""
+wm["wmCorners"] = "bevel"
+t["wmCorners"] = true
+wm["wmRounding"] = 40
+t["wmRounding"] = true
+return { wm = wm, t = t }
