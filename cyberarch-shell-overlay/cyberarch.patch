@@ -777,7 +777,7 @@ index 94700fd..a43ae81 100644
   return menuWin
  }
 diff --git a/components/modules/cmodal.ts b/components/modules/cmodal.ts
-index 7a79ef6..aff4533 100644
+index 7a79ef6..4b76682 100644
 --- a/components/modules/cmodal.ts
 +++ b/components/modules/cmodal.ts
 @@ -11,7 +11,7 @@ import { CYBER_DIR, USER_LUA, SCREEN_WIDTH, SCREEN_HEIGHT, winScale, monW, monit
@@ -1070,7 +1070,27 @@ index 7a79ef6..aff4533 100644
      ctrl.win = win
      return ctrl
  }
-@@ -1894,16 +2007,16 @@ const UpdCtrl = () => {
+@@ -1070,13 +1183,17 @@ const BatCtrl = () => {
+             st.hist.push(st.rate); if (st.hist.length > 48) st.hist.shift()
+             ctrl.requestDraw()
+         })
+-        sh("powerprofilesctl get 2>/dev/null").then((o) => { st.profile = o.trim() || "balanced"; ctrl.requestDraw() })
++        sh("(command -v tlpctl >/dev/null 2>&1 && tlpctl get || powerprofilesctl get) 2>/dev/null").then((o) => { st.profile = o.trim() || "balanced"; ctrl.requestDraw() })
+         sh("ps -eo comm,%cpu --no-headers 2>/dev/null | awk '{a[$1]+=$2} END{for(k in a) print a[k], k}' | sort -rn | head -5").then((o) => {
+             st.apps = o.trim().split("\n").filter(Boolean).map((l) => { const m = l.trim().match(/^([\d.]+)\s+(.+)$/); return m ? { name: m[2], cpu: parseFloat(m[1]) / NCORES } : null }).filter(Boolean)
+             ctrl.requestDraw()
+         })
+     }
+-    const setProfile = (p) => { sh(`powerprofilesctl set ${p}`).then(() => timeout(300, refresh)) }
++    const setProfile = (p) => {
++        st.profile = p
++        ctrl.requestDraw()
++        sh(`(command -v tlpctl >/dev/null 2>&1 && tlpctl set ${p} || powerprofilesctl set ${p}) 2>/dev/null`).then(() => timeout(300, refresh))
++    }
+     ctrl = createModal({
+         name: "bat", tabTitle: () => t("cfg.sys.tab_pwr"), W: 352, H: 470, hud: true,
+         onOpen: () => { st.hist = []; refresh() }, poll: refresh, pollMs: 4000,
+@@ -1894,16 +2011,16 @@ const UpdCtrl = () => {
  }
  
  let sysInst: any = null, sysKey = ""
@@ -1091,7 +1111,7 @@ index 7a79ef6..aff4533 100644
    if (!sysInst || sysKey !== key) {
      if (sysInst) { try { sysInst.close() } catch { } }
      sysInst = SysCtrl(d[0], d[1]); sysKey = key; cregistry["sys"] = sysInst
-@@ -1917,11 +2030,12 @@ export const closeAllModals = () => {
+@@ -1917,11 +2034,12 @@ export const closeAllModals = () => {
    }
  }
  

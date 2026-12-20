@@ -1,0 +1,136 @@
+{
+    "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
+    "logo": {
+        "type": "kitty-direct",
+        "source": "~/.config/fastfetch/logo.png",
+        "width": 29,
+        "height": 18,
+        "padding": {
+            "top": 0,
+            "left": 1,
+            "right": 3
+        }
+    },
+    "display": {
+        "separator": " ",
+        "brightColor": false,
+        "percent": {
+            "type": ["num", "bar", "num-color"],
+            "ndigits": 0,
+            "width": 3,
+            "color": {
+                "green": "cyan",
+                "yellow": "yellow",
+                "red": "red"
+            }
+        },
+        "bar": {
+            "border": {
+                "left": "[",
+                "right": "]"
+            },
+            "char": {
+                "elapsed": "■",
+                "total": "░"
+            },
+            "color": {
+                "border": "bright_black",
+                "total": "bright_black"
+            },
+            "width": 10
+        },
+        "color": {
+            "keys": "white",
+            "title": "cyan",
+            "output": "white",
+            "separator": "bright_black"
+        }
+    },
+    "modules": [
+        {
+            "type": "title",
+            "key": "{#90}┏━{#33}▸",
+            "format": "{#1;36}{user-name}{#90}@{#1;33}{host-name}"
+        },
+        {
+            "type": "custom",
+            "format": "{#90}┣━{#33}▸ {#1;36}SYSTEM {#90}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+        },
+        {
+            "type": "os",
+            "key": "{#90}┃  {#36}  {#37}OS       ",
+            "format": "{pretty-name} {#90}{arch}"
+        },
+        {
+            "type": "kernel",
+            "key": "{#90}┃  {#36}  {#37}Kernel   ",
+            "format": "{sysname} {release}"
+        },
+        {
+            "type": "packages",
+            "key": "{#90}┃  {#36}  {#37}Packages "
+        },
+        {
+            "type": "uptime",
+            "key": "{#90}┃  {#36}  {#37}Uptime   "
+        },
+        {
+            "type": "custom",
+            "format": "{#90}┣━{#33}▸ {#1;34}INTERFACE {#90}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+        },
+        {
+            "type": "wm",
+            "key": "{#90}┃  {#34}  {#37}WM       ",
+            "format": "{pretty-name} {version} {#90}({protocol-name})"
+        },
+        {
+            "type": "terminal",
+            "key": "{#90}┃  {#34}  {#37}Terminal ",
+            "format": "{pretty-name} {version}"
+        },
+        {
+            "type": "shell",
+            "key": "{#90}┃  {#34}  {#37}Shell    ",
+            "format": "{pretty-name} {version}"
+        },
+        {
+            "type": "display",
+            "key": "{#90}┃  {#34}  {#37}Display  ",
+            "format": "{width}x{height} @ {refresh-rate} Hz {#90}({inch}\")"
+        },
+        {
+            "type": "custom",
+            "format": "{#90}┣━{#33}▸ {#1;33}HARDWARE {#90}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+        },
+        {
+            "type": "cpu",
+            "key": "{#90}┃  {#33}  {#37}CPU      ",
+            "format": "{name} {#90}({cores-logical}) @ {freq-max}"
+        },
+        {
+            "type": "gpu",
+            "key": "{#90}┃  {#33}  {#37}GPU      ",
+            "format": "{vendor} {name}"
+        },
+        {
+            "type": "memory",
+            "key": "{#90}┃  {#33}  {#37}Memory   ",
+            "format": "{percentage-bar} {percentage} {#90}│{#} {used} / {total}"
+        },
+        {
+            "type": "disk",
+            "folders": "/",
+            "key": "{#90}┃  {#33}  {#37}Disk     ",
+            "format": "{size-percentage-bar} {size-percentage} {#90}│{#} {size-used} / {size-total}"
+        },
+        {
+            "type": "battery",
+            "key": "{#90}┃  {#33}  {#37}Battery  ",
+            "format": "{capacity-bar} {capacity} {#90}│{#} {status}"
+        },
+        {
+            "type": "custom",
+            "format": "{#90}┗━{#33}▸ {#36}■■ {#34}■■ {#33}■■ {#32}■■ {#35}■■ {#31}■■ {#37}■■ {#90}■■ ━━━━━━━━━━━━━━━━━━━━"
+        }
+    ]
+}

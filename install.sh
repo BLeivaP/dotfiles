@@ -11,8 +11,8 @@ for arg in "$@"; do
         --with-shell-overlay) WITH_OVERLAY=true ;;
         -h|--help)
             echo "Uso: ./install.sh [--with-shell-overlay]"
-            echo "  Copia las configuraciones de Hyprland, Quickshell, btop y CyberArch"
-            echo "  haciendo respaldo previo en ~/.config-backup-<fecha>."
+            echo "  Copia las configuraciones de Hyprland, Quickshell, CyberArch, btop,"
+            echo "  fastfetch y zsh haciendo respaldo previo en ~/.config-backup-<fecha>."
             exit 0
             ;;
     esac
@@ -28,19 +28,25 @@ backup_if_exists() {
 }
 
 echo "[*] Creando respaldo previo en: $BACKUP_DIR"
+backup_if_exists "$CFG/hypr/hyprland.lua"
 backup_if_exists "$CFG/hypr/user.lua"
 backup_if_exists "$CFG/hypr/infinite_canvas.lua"
+backup_if_exists "$CFG/hypr/hypridle.conf"
 backup_if_exists "$CFG/hypr/scripts/multimon.sh"
 backup_if_exists "$CFG/hypr/scripts/toggle-btop.sh"
 backup_if_exists "$CFG/quickshell/wallpicker"
 backup_if_exists "$CFG/quickshell/bgmanager"
 backup_if_exists "$CFG/btop/btop.conf"
 backup_if_exists "$CFG/btop/sync-cyberarch-theme.py"
+backup_if_exists "$CFG/fastfetch"
+backup_if_exists "$HOME/.zshrc"
 
 echo "[*] Instalando configuración de Hyprland..."
 mkdir -p "$CFG/hypr/scripts"
+cp "$REPO_DIR/hypr/hyprland.lua" "$CFG/hypr/hyprland.lua"
 cp "$REPO_DIR/hypr/user.lua" "$CFG/hypr/user.lua"
 cp "$REPO_DIR/hypr/infinite_canvas.lua" "$CFG/hypr/infinite_canvas.lua"
+sed "s|\$HOME|$HOME|g" "$REPO_DIR/hypr/hypridle.conf" > "$CFG/hypr/hypridle.conf"
 cp "$REPO_DIR/hypr/scripts/multimon.sh" "$CFG/hypr/scripts/multimon.sh"
 cp "$REPO_DIR/hypr/scripts/toggle-btop.sh" "$CFG/hypr/scripts/toggle-btop.sh"
 chmod +x "$CFG/hypr/scripts/multimon.sh" "$CFG/hypr/scripts/toggle-btop.sh"
@@ -57,6 +63,14 @@ mkdir -p "$CFG/btop/themes"
 cp "$REPO_DIR/btop/btop.conf" "$CFG/btop/btop.conf"
 cp "$REPO_DIR/btop/sync-cyberarch-theme.py" "$CFG/btop/sync-cyberarch-theme.py"
 chmod +x "$CFG/btop/sync-cyberarch-theme.py"
+
+echo "[*] Instalando configuración de Fastfetch..."
+mkdir -p "$CFG/fastfetch"
+cp "$REPO_DIR/fastfetch/config.jsonc" "$CFG/fastfetch/config.jsonc"
+cp "$REPO_DIR/fastfetch/logo.png" "$CFG/fastfetch/logo.png"
+
+echo "[*] Instalando configuración de Zsh..."
+cp "$REPO_DIR/zsh/.zshrc" "$HOME/.zshrc"
 
 echo "[*] Instalando preferencias base de CyberArch..."
 mkdir -p "$CFG/cyberarch/rio_themes"

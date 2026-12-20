@@ -6,6 +6,7 @@
 import { Window, Box, DrawingArea, EventBox, Anchor, Layer, Exclusivity, setFocusedMonitorGeometry } from "./widget.ts"
 import Gtk from "gi://Gtk?version=3.0"
 import Gdk from "gi://Gdk?version=3.0"
+import GtkLayerShell from "gi://GtkLayerShell?version=0.1"
 import GdkPixbuf from "gi://GdkPixbuf"
 import Gio from "gi://Gio"
 import GLib from "gi://GLib"
@@ -18,10 +19,13 @@ import { openTimeModal } from "./timeset.ts"
 import { toggleModal } from "./cmodal.ts"
 import { readNetworkSnapshot } from "./network.ts"
 
-const BAR_H  = 40
-const PAD_Y  = 4
-const EDGE_X = 14
-const CUT    = 8
+const PAD_TOP     = 12
+const ISLAND_H    = 32
+const PAD_BOT     = 3
+const BAR_H       = PAD_TOP + ISLAND_H + PAD_BOT
+const EXCLUSIVE_H = 34
+const EDGE_X      = 14
+const CUT         = 8
 const MIN_WS_SLOTS = 5
 
 const FG_BRIGHT: RGB  = [238, 243, 250]
@@ -526,8 +530,8 @@ export const TopBarWindow = (mon: any) => {
         ctx.setOperator(2)
 
         const acc = NEON.badge
-        const iy = PAD_Y
-        const ih = Math.max(24, H - PAD_Y * 2)
+        const iy = PAD_TOP
+        const ih = Math.max(24, Math.min(ISLAND_H, H - PAD_TOP - PAD_BOT))
         const midY = iy + ih / 2
         const baseY = Math.round(midY + 4.8)
 
@@ -859,7 +863,7 @@ export const TopBarWindow = (mon: any) => {
             const c = e.get_coords?.()
             if (c && c.length >= 3) { x = c[1]; y = c[2] }
         } catch {}
-        const inBarY = y >= PAD_Y - 1 && y <= BAR_H - PAD_Y + 1
+        const inBarY = y >= PAD_TOP - 1 && y <= PAD_TOP + ISLAND_H + 1
         const found = inBarY ? hits.find(h => x >= h.x0 && x <= h.x1) : undefined
         const nextId = found ? found.id : null
         if (nextId !== hoverId) {
@@ -889,13 +893,20 @@ export const TopBarWindow = (mon: any) => {
         return false
     })
 
-    return Window({
+    const win = Window({
         name: "topbar",
         className: "aug topbar",
         gdkmonitor: mon,
         anchor: Anchor.TOP | Anchor.LEFT | Anchor.RIGHT,
-        exclusivity: Exclusivity.EXCLUSIVE,
+        exclusivity: Exclusivity.NORMAL,
         layer: Layer.TOP,
         child: Box({ className: "aug-wrap topbar-wrap", child: evt }),
     })
+    const applyZone = () => {
+        try { GtkLayerShell.set_exclusive_zone(win, EXCLUSIVE_H) } catch {}
+    }
+    applyZone()
+    try { win.connect("realize", applyZone) } catch {}
+    try { win.connect("map", applyZone) } catch {}
+    return win
 }
