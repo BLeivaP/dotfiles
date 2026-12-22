@@ -55,7 +55,7 @@ echo "[*] Instalando widgets de Quickshell (wallpicker + bgmanager)..."
 mkdir -p "$CFG/quickshell/wallpicker" "$CFG/quickshell/bgmanager"
 cp -r "$REPO_DIR/quickshell/wallpicker/." "$CFG/quickshell/wallpicker/"
 cp -r "$REPO_DIR/quickshell/bgmanager/." "$CFG/quickshell/bgmanager/"
-chmod +x "$CFG/quickshell/wallpicker/"{scan.py,apply.sh,toggle.sh}
+chmod +x "$CFG/quickshell/wallpicker/"{scan.py,apply.sh,toggle.sh,roll.py}
 chmod +x "$CFG/quickshell/bgmanager/"{state.py,toggle.sh}
 
 echo "[*] Instalando configuración de btop y tema dinámico..."

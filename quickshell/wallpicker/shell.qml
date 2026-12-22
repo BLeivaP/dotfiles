@@ -71,8 +71,8 @@ ShellRoot {
         // ── State ────────────────────────────────────────────────────────────
         property string pickerStyle: "classic" // "classic" | "gallery" | "grid"
         property string typeFilter: "all"      // "all" | "images" | "videos" | "fav"
-        property string topBarFocus: "all"     // "all" | "images" | "videos" | "fav" | "search" | "random"
-        readonly property var topBarSlots: ["all", "images", "videos", "fav", "search", "random"]
+        property string topBarFocus: "all"     // "all" | "images" | "videos" | "fav" | "search" | "random" | "roll"
+        readonly property var topBarSlots: ["all", "images", "videos", "fav", "search", "random", "roll"]
         property string folderFilter: "all"
         property string searchQuery: ""
         property var allItems: []
@@ -85,6 +85,101 @@ ShellRoot {
         property string statusText: ""
         property bool statusIsError: false
         property real reveal: 0.0
+
+        // ── Favorites Random Roll State ──────────────────────────────────────
+        property bool rollPanelOpen: false
+        property bool rollEnabled: false
+        property bool rollRunning: false
+        property int rollIntervalSec: 900
+        property string rollAnimation: "glitch" // "glitch" | "scan" | "shutter" | "pulse"
+        property string rollMediaMode: "all"  // "all" | "images"
+        property int rollFavAllCount: 0
+        property int rollFavImgCount: 0
+        property int rollPoolCount: 0
+        property double rollNextEpoch: 0
+        property string rollCountdownText: ""
+
+        function formatIntervalShort(sec) {
+            let s = Math.max(5, Math.round(sec));
+            if (s < 60) return s + "s";
+            if (s % 3600 === 0) return (s / 3600) + "h";
+            if (s % 60 === 0) return (s / 60) + "m";
+            let m = Math.floor(s / 60);
+            let r = s % 60;
+            return m + "m" + r + "s";
+        }
+
+        function formatCountdown(sec) {
+            let s = Math.max(0, Math.round(sec));
+            if (s >= 3600) {
+                let h = Math.floor(s / 3600);
+                let m = Math.floor((s % 3600) / 60);
+                let r = s % 60;
+                return h + ":" + (m < 10 ? "0" : "") + m + ":" + (r < 10 ? "0" : "") + r;
+            }
+            let m = Math.floor(s / 60);
+            let r = s % 60;
+            return m + ":" + (r < 10 ? "0" : "") + r;
+        }
+
+        function updateRollCountdown() {
+            if (!win.rollRunning || win.rollNextEpoch <= 0) {
+                win.rollCountdownText = "";
+                return;
+            }
+            let rem = Math.max(0, Math.round(win.rollNextEpoch - (Date.now() / 1000.0)));
+            win.rollCountdownText = win.formatCountdown(rem);
+            if (rem === 0 && !rollStatusProc.running) {
+                rollPostNextRefresh.restart();
+            }
+        }
+
+        function recomputeLocalFavCounts() {
+            let allC = 0;
+            let imgC = 0;
+            for (let i = 0; i < win.allItems.length; i++) {
+                if (win.allItems[i].isFavorite) {
+                    allC++;
+                    if (!win.allItems[i].isVideo) imgC++;
+                }
+            }
+            win.rollFavAllCount = allC;
+            win.rollFavImgCount = imgC;
+            win.rollPoolCount = (win.rollMediaMode === "images") ? imgC : allC;
+        }
+
+        function applyRollData(r) {
+            if (!r || typeof r !== "object") return;
+            if (r.enabled !== undefined) win.rollEnabled = !!r.enabled;
+            if (r.running !== undefined) win.rollRunning = !!r.running;
+            if (r.intervalSec !== undefined) win.rollIntervalSec = Math.max(5, Number(r.intervalSec));
+            if (r.animation) win.rollAnimation = String(r.animation);
+            if (r.mediaMode) win.rollMediaMode = String(r.mediaMode);
+            if (r.favoritesAllCount !== undefined) win.rollFavAllCount = Number(r.favoritesAllCount);
+            if (r.favoritesImgCount !== undefined) win.rollFavImgCount = Number(r.favoritesImgCount);
+            if (r.poolCount !== undefined) win.rollPoolCount = Number(r.poolCount);
+            if (r.nextChangeEpoch !== undefined) win.rollNextEpoch = Number(r.nextChangeEpoch);
+            if (r.lastApplied && r.lastApplied !== "") {
+                win.currentWallpaper = String(r.lastApplied);
+            }
+            win.updateRollCountdown();
+        }
+
+        Timer {
+            id: rollCountdownTimer
+            interval: 1000
+            repeat: true
+            running: win.rollRunning
+            onTriggered: win.updateRollCountdown()
+        }
+
+        Timer {
+            id: rollPostNextRefresh
+            interval: 1850
+            onTriggered: {
+                if (!rollStatusProc.running) rollStatusProc.running = true;
+            }
+        }
 
         // Shared video preview player
         property int playingIndex: -1
@@ -454,6 +549,8 @@ ShellRoot {
                         win.allItems = data.items || [];
                         win.folders = data.folders || [];
                         win.currentWallpaper = data.current || "";
+                        win.recomputeLocalFavCounts();
+                        if (data.roll) win.applyRollData(data.roll);
                         win.rebuildModel(true);
                         armAudioTimer.restart();
 
@@ -527,6 +624,119 @@ ShellRoot {
             running: false
         }
 
+        Process {
+            id: rollStatusProc
+            command: ["python3", shellRoot.pickerDir + "/roll.py", "status"]
+            running: false
+            stdout: StdioCollector {
+                onStreamFinished: {
+                    try {
+                        win.applyRollData(JSON.parse(this.text));
+                    } catch (e) {}
+                }
+            }
+        }
+
+        Process {
+            id: rollCfgProc
+            running: false
+            stdout: StdioCollector {
+                onStreamFinished: {
+                    try {
+                        win.applyRollData(JSON.parse(this.text));
+                    } catch (e) {}
+                }
+            }
+        }
+
+        Process {
+            id: rollNextProc
+            command: ["python3", shellRoot.pickerDir + "/roll.py", "next"]
+            running: false
+            stdout: StdioCollector {
+                onStreamFinished: {
+                    try {
+                        let data = JSON.parse(this.text);
+                        win.applyRollData(data);
+                        if (data.applied && data.applied !== "") {
+                            win.currentWallpaper = data.applied;
+                            let base = data.applied.split("/").pop();
+                            win.showStatus("ROLL // " + base + " (" + win.rollAnimation.toUpperCase() + ")", false);
+                        } else if (data.triggered) {
+                            win.showStatus("ROLL // SIGUIENTE EN CAMINO (" + win.rollAnimation.toUpperCase() + ")", false);
+                            rollPostNextRefresh.restart();
+                        } else {
+                            win.showStatus("ROLL // SIN FAVORITOS DISPONIBLES", true);
+                        }
+                    } catch (e) {
+                        win.showStatus("ERROR EN ROLL ALEATORIO", true);
+                    }
+                }
+            }
+        }
+
+        function configureRoll(opts, statusMsg) {
+            let args = ["python3", shellRoot.pickerDir + "/roll.py", "configure"];
+            if (opts.enabled !== undefined) {
+                if (opts.enabled && win.rollPoolCount === 0) {
+                    win.showStatus("MARCA FAVORITOS (SPACE) PARA ACTIVAR EL ROLL", true);
+                    return;
+                }
+                win.rollEnabled = !!opts.enabled;
+                args.push("--enabled", opts.enabled ? "true" : "false");
+            }
+            if (opts.intervalSec !== undefined) {
+                let iv = Math.max(5, Math.min(86400, Math.round(opts.intervalSec)));
+                win.rollIntervalSec = iv;
+                args.push("--interval", String(iv));
+            }
+            if (opts.animation !== undefined) {
+                win.rollAnimation = String(opts.animation);
+                args.push("--animation", win.rollAnimation);
+            }
+            if (opts.mediaMode !== undefined) {
+                win.rollMediaMode = String(opts.mediaMode);
+                win.rollPoolCount = (win.rollMediaMode === "images") ? win.rollFavImgCount : win.rollFavAllCount;
+                args.push("--media", win.rollMediaMode);
+            }
+            if (rollCfgProc.running) rollCfgProc.running = false;
+            rollCfgProc.command = args;
+            rollCfgProc.running = true;
+            if (statusMsg) win.showStatus(statusMsg, false);
+        }
+
+        function stepRollInterval(dir) {
+            let cur = win.rollIntervalSec;
+            let next = cur;
+            if (dir > 0) {
+                if (cur < 15) next = Math.min(15, cur + 5);
+                else if (cur < 60) next = Math.min(60, cur + 15);
+                else if (cur < 600) next = cur + 60;
+                else if (cur < 3600) next = cur + 300;
+                else next = Math.min(86400, cur + 900);
+            } else {
+                if (cur <= 15) next = Math.max(5, cur - 5);
+                else if (cur <= 60) next = cur - 15;
+                else if (cur <= 600) next = cur - 60;
+                else if (cur <= 3600) next = cur - 300;
+                else next = cur - 900;
+            }
+            if (next === cur) return;
+            playTickSound();
+            configureRoll({ intervalSec: next }, "ROLL INTERVALO // " + win.formatIntervalShort(next));
+        }
+
+        function triggerRollNext() {
+            if (win.rollPoolCount === 0) {
+                win.showStatus("SIN FAVORITOS EN EL POOL DE ROLL", true);
+                return;
+            }
+            playConfirmSound();
+            win.showStatus("ROLL // CAMBIANDO (" + win.rollAnimation.toUpperCase() + ")...", false);
+            if (rollNextProc.running) rollNextProc.running = false;
+            rollNextProc.running = true;
+        }
+
         function applyWallpaperAt(idx) {
             if (idx < 0 || idx >= displayModel.count) return;
             let item = displayModel.get(idx);
@@ -556,6 +766,7 @@ ShellRoot {
             }
             favProc.command = ["python3", shellRoot.pickerDir + "/scan.py", "fav", item.path];
             favProc.running = true;
+            win.recomputeLocalFavCounts();
             playTickSound();
             win.showStatus(newFav ? ("FAVORITO // " + item.name) : ("QUITADO DE FAVORITOS"), false);
             if (win.typeFilter === "fav" && !newFav) {
@@ -624,6 +835,10 @@ ShellRoot {
             } else if (slot === "random") {
                 rootCanvas.forceActiveFocus();
                 win.jumpRandom();
+            } else if (slot === "roll") {
+                rootCanvas.forceActiveFocus();
+                win.rollPanelOpen = true;
+                win.showStatus("ROLL FAVORITOS // O CERRAR · N SIGUIENTE", false);
             } else {
                 rootCanvas.forceActiveFocus();
                 win.typeFilter = slot;
@@ -771,6 +986,19 @@ ShellRoot {
                 } else if (event.key === Qt.Key_R) {
                     win.topBarFocus = "random";
                     win.jumpRandom();
+                    event.accepted = true;
+                } else if (event.key === Qt.Key_O) {
+                    win.rollPanelOpen = !win.rollPanelOpen;
+                    if (win.rollPanelOpen) {
+                        win.topBarFocus = "roll";
+                        win.showStatus("ROLL FAVORITOS // " + (win.rollEnabled ? "ACTIVO" : "CONFIGURAR"), false);
+                    } else {
+                        win.topBarFocus = win.typeFilter;
+                    }
+                    win.playTickSound();
+                    event.accepted = true;
+                } else if (event.key === Qt.Key_N && win.rollPanelOpen) {
+                    win.triggerRollNext();
                     event.accepted = true;
                 }
             }
@@ -1143,6 +1371,505 @@ ShellRoot {
                                 onClicked: {
                                     win.topBarFocus = "random";
                                     win.pickRandom();
+                                }
+                            }
+                        }
+
+                        // Favorites Roll button
+                        Rectangle {
+                            readonly property bool rollHi: rollBtnMa.containsMouse || win.rollPanelOpen || win.topBarFocus === "roll"
+                            height: win.s(30)
+                            implicitWidth: rollBtnContent.implicitWidth + win.s(16)
+                            radius: win.s(3)
+                            color: win.rollEnabled
+                                ? win.tint(win.colAccent, rollHi ? 0.34 : 0.22)
+                                : (rollHi ? win.tint(win.colAccent, 0.16) : win.tint(win.colAccent, 0.06))
+                            border.width: 1
+                            border.color: win.rollEnabled
+                                ? win.colAccent
+                                : (rollHi ? win.tint(win.colAccent, 0.72) : win.tint(win.colAccent, 0.30))
+                            Behavior on color { ColorAnimation { duration: 130 } }
+                            Behavior on border.color { ColorAnimation { duration: 130 } }
+
+                            Row {
+                                id: rollBtnContent
+                                anchors.centerIn: parent
+                                spacing: win.s(5)
+
+                                Rectangle {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    visible: win.rollEnabled
+                                    width: win.s(6)
+                                    height: win.s(6)
+                                    radius: win.s(3)
+                                    color: win.colGold
+
+                                    SequentialAnimation on opacity {
+                                        running: win.rollEnabled
+                                        loops: Animation.Infinite
+                                        NumberAnimation { from: 0.45; to: 1.0; duration: 900; easing.type: Easing.InOutSine }
+                                        NumberAnimation { from: 1.0; to: 0.45; duration: 900; easing.type: Easing.InOutSine }
+                                    }
+                                }
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "󰑐"
+                                    font.family: win.fontIcon
+                                    font.pixelSize: win.s(12)
+                                    color: win.rollEnabled ? win.colGold : (parent.parent.rollHi ? win.colAccent2 : win.colMuted)
+                                }
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: win.rollEnabled ? ("ROLL · " + win.formatIntervalShort(win.rollIntervalSec)) : "ROLL"
+                                    font.family: win.fontTitle
+                                    font.pixelSize: win.s(11)
+                                    font.bold: true
+                                    color: win.rollEnabled ? win.colText : (parent.parent.rollHi ? win.colText : win.colMuted)
+                                }
+                            }
+                            MouseArea {
+                                id: rollBtnMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    win.rollPanelOpen = !win.rollPanelOpen;
+                                    win.topBarFocus = win.rollPanelOpen ? "roll" : win.typeFilter;
+                                    rootCanvas.forceActiveFocus();
+                                    win.playTickSound();
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Favorites Random Roll Configurator Drawer (chamfered CyberArch HUD)
+                HudPanel {
+                    id: rollDrawer
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    visible: win.rollPanelOpen
+                    height: rollCol.implicitHeight + win.s(20)
+                    width: Math.min(win.width - win.s(80), rollCol.implicitWidth + win.s(30))
+                    cut: win.s(10)
+                    bgAlpha: 0.92
+                    borderColor: win.rollEnabled ? win.tint(win.colAccent, 0.72) : win.tint(win.colAccent, 0.36)
+
+                    MouseArea { anchors.fill: parent }
+
+                    Column {
+                        id: rollCol
+                        anchors.centerIn: parent
+                        spacing: win.s(8)
+
+                        // Row 1: Title, ON/OFF toggle, Next Now, Media Pool, Live Status
+                        Row {
+                            id: rollRow1
+                            spacing: win.s(8)
+
+                            Row {
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: win.s(5)
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "󰓎"
+                                    font.family: win.fontIcon
+                                    font.pixelSize: win.s(12)
+                                    color: win.colGold
+                                }
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "ROLL FAVORITOS"
+                                    font.family: win.fontTitle
+                                    font.pixelSize: win.s(11)
+                                    font.bold: true
+                                    font.letterSpacing: 0.8
+                                    color: win.colText
+                                }
+                            }
+
+                            // Master ON/OFF toggle
+                            Rectangle {
+                                anchors.verticalCenter: parent.verticalCenter
+                                height: win.s(26)
+                                width: rollToggleRow.implicitWidth + win.s(16)
+                                radius: win.s(3)
+                                color: win.rollEnabled
+                                    ? win.colAccent
+                                    : (rollToggleMa.containsMouse ? win.tint(win.colAccent, 0.18) : Qt.rgba(0.03, 0.04, 0.06, 0.9))
+                                border.width: 1
+                                border.color: win.rollEnabled ? win.colAccent2 : win.tint(win.colAccent, 0.42)
+                                Behavior on color { ColorAnimation { duration: 130 } }
+
+                                Row {
+                                    id: rollToggleRow
+                                    anchors.centerIn: parent
+                                    spacing: win.s(5)
+                                    Rectangle {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: win.s(6); height: win.s(6); radius: win.s(3)
+                                        color: win.rollEnabled ? win.colBg : win.colMuted
+                                    }
+                                    Text {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: win.rollEnabled ? "ACTIVO" : "ACTIVAR"
+                                        font.family: win.fontTitle
+                                        font.pixelSize: win.s(10)
+                                        font.bold: true
+                                        font.letterSpacing: 0.6
+                                        color: win.rollEnabled ? win.colBg : win.colText
+                                    }
+                                }
+                                MouseArea {
+                                    id: rollToggleMa
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        let target = !win.rollEnabled;
+                                        win.playConfirmSound();
+                                        win.configureRoll(
+                                            { enabled: target },
+                                            target
+                                                ? ("ROLL ACTIVO // CADA " + win.formatIntervalShort(win.rollIntervalSec) + " · " + win.rollAnimation.toUpperCase())
+                                                : "ROLL DETENIDO"
+                                        );
+                                    }
+                                }
+                            }
+
+                            // Next / Test Animation button
+                            Rectangle {
+                                anchors.verticalCenter: parent.verticalCenter
+                                height: win.s(26)
+                                width: rollNextRow.implicitWidth + win.s(14)
+                                radius: win.s(3)
+                                color: rollNextMa.containsMouse ? win.tint(win.colGold, 0.22) : win.tint(win.colAccent, 0.10)
+                                border.width: 1
+                                border.color: rollNextMa.containsMouse ? win.colGold : win.tint(win.colAccent, 0.42)
+                                Behavior on color { ColorAnimation { duration: 120 } }
+
+                                Row {
+                                    id: rollNextRow
+                                    anchors.centerIn: parent
+                                    spacing: win.s(5)
+                                    Text {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: "󰒭"
+                                        font.family: win.fontIcon
+                                        font.pixelSize: win.s(12)
+                                        color: rollNextMa.containsMouse ? win.colGold : win.colAccent2
+                                    }
+                                    Text {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: "SIGUIENTE (N)"
+                                        font.family: win.fontTitle
+                                        font.pixelSize: win.s(10)
+                                        font.bold: true
+                                        color: rollNextMa.containsMouse ? win.colGold : win.colText
+                                    }
+                                }
+                                MouseArea {
+                                    id: rollNextMa
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: win.triggerRollNext()
+                                }
+                            }
+
+                            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 1; height: win.s(18); color: win.tint(win.colAccent, 0.25) }
+
+                            // Media scope chips (Todos vs Solo Img)
+                            Row {
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: win.s(4)
+                                Repeater {
+                                    model: [
+                                        { id: "all",    label: "TODOS" },
+                                        { id: "images", label: "SOLO IMG" }
+                                    ]
+                                    delegate: Rectangle {
+                                        required property var modelData
+                                        readonly property bool active: win.rollMediaMode === modelData.id
+                                        height: win.s(24)
+                                        width: mChipLbl.implicitWidth + win.s(12)
+                                        radius: win.s(2)
+                                        color: active
+                                            ? win.tint(win.colAccent, 0.24)
+                                            : (mChipMa.containsMouse ? win.tint(win.colAccent, 0.10) : "transparent")
+                                        border.width: 1
+                                        border.color: active ? win.tint(win.colAccent, 0.78) : win.tint(win.colAccent, 0.22)
+                                        Text {
+                                            id: mChipLbl
+                                            anchors.centerIn: parent
+                                            text: parent.modelData.label + " (" + (parent.modelData.id === "images" ? win.rollFavImgCount : win.rollFavAllCount) + ")"
+                                            font.family: win.fontUi
+                                            font.pixelSize: win.s(10)
+                                            font.bold: parent.active
+                                            color: parent.active ? win.colText : win.colMuted
+                                        }
+                                        MouseArea {
+                                            id: mChipMa
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                win.playTickSound();
+                                                win.configureRoll(
+                                                    { mediaMode: parent.modelData.id },
+                                                    "ROLL POOL // " + parent.modelData.label
+                                                );
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 1; height: win.s(18); color: win.tint(win.colAccent, 0.25) }
+
+                            // Live countdown / pool status badge
+                            Rectangle {
+                                anchors.verticalCenter: parent.verticalCenter
+                                height: win.s(24)
+                                width: rollStatLbl.implicitWidth + win.s(14)
+                                radius: win.s(2)
+                                color: Qt.rgba(0.025, 0.03, 0.045, 0.88)
+                                border.width: 1
+                                border.color: win.rollRunning ? win.tint(win.colGold, 0.65) : win.tint(win.colAccent, 0.25)
+                                Text {
+                                    id: rollStatLbl
+                                    anchors.centerIn: parent
+                                    text: win.rollRunning && win.rollCountdownText !== ""
+                                        ? ("PRÓXIMO // " + win.rollCountdownText)
+                                        : (win.rollPoolCount > 0 ? (win.rollPoolCount + " FAVS LISTOS") : "0 FAVS")
+                                    font.family: win.fontTitle
+                                    font.pixelSize: win.s(10)
+                                    font.bold: true
+                                    color: win.rollRunning ? win.colGold : (win.rollPoolCount > 0 ? win.colAccent2 : win.colError)
+                                }
+                            }
+                        }
+
+                        // Subtle horizontal hairline divider
+                        Rectangle {
+                            width: Math.max(rollRow1.implicitWidth, rollRow2.implicitWidth)
+                            height: 1
+                            color: win.tint(win.colAccent, 0.18)
+                        }
+
+                        // Row 2: Interval presets + fine stepper | 4 Transition Animations
+                        Row {
+                            id: rollRow2
+                            spacing: win.s(8)
+
+                            // Interval section
+                            Row {
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: win.s(4)
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "󰥔"
+                                    font.family: win.fontIcon
+                                    font.pixelSize: win.s(12)
+                                    color: win.colAccent2
+                                }
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "CADA"
+                                    font.family: win.fontTitle
+                                    font.pixelSize: win.s(10)
+                                    font.bold: true
+                                    color: win.colMuted
+                                    rightPadding: win.s(2)
+                                }
+
+                                Repeater {
+                                    model: [
+                                        { sec: 5,    label: "5s" },
+                                        { sec: 30,   label: "30s" },
+                                        { sec: 60,   label: "1m" },
+                                        { sec: 300,  label: "5m" },
+                                        { sec: 900,  label: "15m" },
+                                        { sec: 1800, label: "30m" },
+                                        { sec: 3600, label: "1h" }
+                                    ]
+                                    delegate: Rectangle {
+                                        required property var modelData
+                                        readonly property bool active: win.rollIntervalSec === modelData.sec
+                                        height: win.s(24)
+                                        width: ivLbl.implicitWidth + win.s(12)
+                                        radius: win.s(2)
+                                        color: active
+                                            ? win.tint(win.colAccent, 0.26)
+                                            : (ivMa.containsMouse ? win.tint(win.colAccent, 0.12) : Qt.rgba(0.03, 0.035, 0.055, 0.72))
+                                        border.width: 1
+                                        border.color: active ? win.colAccent : win.tint(win.colAccent, 0.24)
+                                        Behavior on color { ColorAnimation { duration: 110 } }
+
+                                        Text {
+                                            id: ivLbl
+                                            anchors.centerIn: parent
+                                            text: parent.modelData.label
+                                            font.family: win.fontTitle
+                                            font.pixelSize: win.s(10)
+                                            font.bold: parent.active
+                                            color: parent.active ? win.colText : win.colMuted
+                                        }
+                                        MouseArea {
+                                            id: ivMa
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                win.playTickSound();
+                                                win.configureRoll(
+                                                    { intervalSec: parent.modelData.sec },
+                                                    "ROLL INTERVALO // " + parent.modelData.label
+                                                );
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Fine interval stepper (- / val / +)
+                                Rectangle {
+                                    height: win.s(24)
+                                    width: win.s(22)
+                                    radius: win.s(2)
+                                    color: minusMa.containsMouse ? win.tint(win.colAccent, 0.22) : Qt.rgba(0.03, 0.035, 0.055, 0.85)
+                                    border.width: 1
+                                    border.color: win.tint(win.colAccent, 0.34)
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: "−"
+                                        font.family: win.fontTitle
+                                        font.pixelSize: win.s(12)
+                                        font.bold: true
+                                        color: win.colText
+                                    }
+                                    MouseArea {
+                                        id: minusMa
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: win.stepRollInterval(-1)
+                                    }
+                                }
+
+                                Rectangle {
+                                    height: win.s(24)
+                                    width: Math.max(win.s(42), curIvLbl.implicitWidth + win.s(10))
+                                    radius: win.s(2)
+                                    color: Qt.rgba(0.02, 0.025, 0.04, 0.92)
+                                    border.width: 1
+                                    border.color: win.tint(win.colAccent, 0.45)
+                                    Text {
+                                        id: curIvLbl
+                                        anchors.centerIn: parent
+                                        text: win.formatIntervalShort(win.rollIntervalSec)
+                                        font.family: win.fontTitle
+                                        font.pixelSize: win.s(10)
+                                        font.bold: true
+                                        color: win.colAccent2
+                                    }
+                                }
+
+                                Rectangle {
+                                    height: win.s(24)
+                                    width: win.s(22)
+                                    radius: win.s(2)
+                                    color: plusMa.containsMouse ? win.tint(win.colAccent, 0.22) : Qt.rgba(0.03, 0.035, 0.055, 0.85)
+                                    border.width: 1
+                                    border.color: win.tint(win.colAccent, 0.34)
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: "+"
+                                        font.family: win.fontTitle
+                                        font.pixelSize: win.s(12)
+                                        font.bold: true
+                                        color: win.colText
+                                    }
+                                    MouseArea {
+                                        id: plusMa
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: win.stepRollInterval(1)
+                                    }
+                                }
+                            }
+
+                            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 1; height: win.s(18); color: win.tint(win.colAccent, 0.25) }
+
+                            // 4 Distinct Transition Animations
+                            Row {
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: win.s(4)
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "ANIM"
+                                    font.family: win.fontTitle
+                                    font.pixelSize: win.s(10)
+                                    font.bold: true
+                                    color: win.colMuted
+                                    rightPadding: win.s(2)
+                                }
+
+                                Repeater {
+                                    model: [
+                                        { id: "glitch",  icon: "󱐋", label: "GLITCH" },
+                                        { id: "scan",    icon: "󰚀", label: "SCAN" },
+                                        { id: "shutter", icon: "󰘔", label: "SHUTTER" },
+                                        { id: "pulse",   icon: "󰆞", label: "PULSE" }
+                                    ]
+                                    delegate: Rectangle {
+                                        required property var modelData
+                                        readonly property bool active: win.rollAnimation === modelData.id
+                                        height: win.s(24)
+                                        width: animContent.implicitWidth + win.s(14)
+                                        radius: win.s(2)
+                                        color: active
+                                            ? win.colAccent
+                                            : (animMa.containsMouse ? win.tint(win.colAccent, 0.16) : Qt.rgba(0.03, 0.035, 0.055, 0.72))
+                                        border.width: 1
+                                        border.color: active ? win.colAccent2 : win.tint(win.colAccent, 0.26)
+                                        Behavior on color { ColorAnimation { duration: 120 } }
+
+                                        Row {
+                                            id: animContent
+                                            anchors.centerIn: parent
+                                            spacing: win.s(4)
+                                            Text {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                text: parent.parent.modelData.icon
+                                                font.family: win.fontIcon
+                                                font.pixelSize: win.s(11)
+                                                color: parent.parent.active ? win.colBg : win.colAccent2
+                                            }
+                                            Text {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                text: parent.parent.modelData.label
+                                                font.family: win.fontTitle
+                                                font.pixelSize: win.s(10)
+                                                font.bold: true
+                                                color: parent.parent.active ? win.colBg : win.colText
+                                            }
+                                        }
+                                        MouseArea {
+                                            id: animMa
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                win.playTickSound();
+                                                win.configureRoll(
+                                                    { animation: parent.modelData.id },
+                                                    "ANIMACIÓN ROLL // " + parent.modelData.label
+                                                );
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -2241,9 +2968,50 @@ ShellRoot {
 
                     Rectangle { width: 1; height: win.s(18); color: win.tint(win.colAccent, 0.28) }
 
+                    // Live Roll indicator pill when active
+                    Rectangle {
+                        visible: win.rollEnabled && win.statusText === ""
+                        height: win.s(20)
+                        implicitWidth: botRollRow.implicitWidth + win.s(12)
+                        radius: win.s(2)
+                        color: win.tint(win.colGold, 0.16)
+                        border.width: 1
+                        border.color: win.tint(win.colGold, 0.65)
+                        Row {
+                            id: botRollRow
+                            anchors.centerIn: parent
+                            spacing: win.s(5)
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "󰑐"
+                                font.family: win.fontIcon
+                                font.pixelSize: win.s(10)
+                                color: win.colGold
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "ROLL " + win.formatIntervalShort(win.rollIntervalSec)
+                                    + " · " + win.rollAnimation.toUpperCase()
+                                    + (win.rollCountdownText !== "" ? (" · " + win.rollCountdownText) : "")
+                                font.family: win.fontTitle
+                                font.pixelSize: win.s(9)
+                                font.bold: true
+                                color: win.colGold
+                            }
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                win.rollPanelOpen = !win.rollPanelOpen;
+                                win.playTickSound();
+                            }
+                        }
+                    }
+
                     // Compact CyberArch mouseless key hints
                     Text {
-                        text: "←/→ Nav · Ctrl+←/→ Filtros · Shift+←/→ Carpetas · Space Fav · Ctrl+Enter Preview · Enter Aplicar · Tab Vista · Esc"
+                        text: "←/→ Nav · Ctrl+←/→ Filtros · Shift+←/→ Carpetas · Space Fav · O Roll · Enter Aplicar · Tab Vista · Esc"
                         font.family: win.fontUi
                         font.pixelSize: win.s(10)
                         color: win.colMuted

@@ -10,7 +10,7 @@ Configuración personal de **Arch Linux + Hyprland** basada en una versión modi
   - **Barra superior (`topbar.ts`):** barra modular estilo Cyberpunk con zona exclusiva calibrada (`GtkLayerShell`).
   - **Selector de aplicaciones (`appdrawer.ts` + `appcatalog.ts`):** lanzador visual con filtrado de apps `.desktop` y sonido de navegación (`drawer_hover.ogg`).
   - **Portapapeles y energía (`clipboard-menu`, `cmodal.ts`):** historial con `cliphist` y selector de perfiles compatible con `tlpctl` y `powerprofilesctl`.
-- **Selector de Wallpapers en Quickshell (`quickshell/wallpicker/`)** — Interfaz acelerada por GPU con soporte de imágenes y videos, previsualización en vivo, caché de miniaturas, favoritos y paleta sincronizada automáticamente con CyberArch.
+- **Selector de Wallpapers en Quickshell (`quickshell/wallpicker/`)** — Interfaz acelerada por GPU con soporte de imágenes y videos, previsualización en vivo, caché de miniaturas, favoritos, **Roll aleatorio de favoritos** (`roll.py`, rotación con transiciones glitch/scan/shutter/pulse) y efectos (`fx/`), y paleta sincronizada automáticamente con CyberArch.
 - **Gestor de Segundo Plano y Bandeja en Quickshell (`quickshell/bgmanager/`)** — Overlay GPU con tres vistas:
   - **Bandeja (`SystemTray` / SNI):** iconos activos con menú contextual DBusMenu integrado dentro del HUD.
   - **Apps:** aplicaciones agrupadas (en pantalla, ocultas y en segundo plano) con CPU/RAM y acciones de enfocar, cerrar o forzar cierre.
