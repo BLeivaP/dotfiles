@@ -126,7 +126,7 @@ extract_video_frame() {
     local out="$2"
     rm -f "$out"
     if command -v ffmpeg >/dev/null 2>&1; then
-        ffmpeg -y -ss 0.2 -i "$vid" -vframes 1 -q:v 2 "$out" </dev/null >/dev/null 2>&1 || true
+        ffmpeg -y -ss 0 -i "$vid" -vframes 1 -q:v 2 "$out" </dev/null >/dev/null 2>&1 || true
         if [ -s "$out" ]; then
             return 0
         fi
@@ -231,13 +231,56 @@ case "$ANIM" in
     glitch|scan|shutter|pulse) USE_CYBER_FX=1 ;;
 esac
 
+# Socket IPC del mpvpaper que está corriendo ahora (si hay)
+current_mpv_socket() {
+    local pid cmd s
+    for pid in $(pgrep -u "$(id -u)" -x mpvpaper 2>/dev/null || true); do
+        cmd="$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true)"
+        s="$(printf '%s' "$cmd" | sed -n 's/.*--input-ipc-server=\([^ ]*\).*/\1/p')"
+        if [ -n "$s" ] && [ -S "$s" ]; then
+            printf '%s' "$s"
+            return 0
+        fi
+    done
+    return 1
+}
+
+mpv_ipc() {
+    printf '%s\n' "$2" | timeout 1.5 socat - "$1" >/dev/null 2>&1
+}
+
+# Captura el frame EXACTO que se ve ahora y pausa el video viejo
+# (deja la GPU libre para la transición y evita el salto de frame)
+grab_and_pause_current_video() {
+    local out="$1" sock
+    command -v socat >/dev/null 2>&1 || return 1
+    sock="$(current_mpv_socket)" || return 1
+    rm -f "$out"
+    mpv_ipc "$sock" '{ "command": ["set_property", "pause", true] }' || true
+    mpv_ipc "$sock" "{ \"command\": [\"screenshot-to-file\", \"$out\", \"video\"] }" || true
+    [ -s "$out" ]
+}
+
+# Elimina sockets de mpvpaper que ya no pertenecen a ningún proceso vivo
+cleanup_stale_sockets() {
+    local keep s
+    keep="$(current_mpv_socket || true)"
+    for s in /tmp/cyberwall-*.sock; do
+        [ -e "$s" ] || continue
+        [ "$s" = "$keep" ] && continue
+        rm -f "$s" 2>/dev/null || true
+    done
+}
+
 # Prepare old/new image frames when Cyberpunk GPU FX is requested
 OLD_FX_IMG=""
 NEW_FX_IMG=""
 if [ "$USE_CYBER_FX" -eq 1 ]; then
     if [ -n "$PREV_WALL" ] && [ -r "$PREV_WALL" ]; then
         if is_video_path "$PREV_WALL"; then
-            if extract_video_frame "$PREV_WALL" "/tmp/wallpicker-prev-frame.jpg"; then
+            if grab_and_pause_current_video "/tmp/wallpicker-prev-frame.jpg"; then
+                OLD_FX_IMG="/tmp/wallpicker-prev-frame.jpg"
+            elif extract_video_frame "$PREV_WALL" "/tmp/wallpicker-prev-frame.jpg"; then
                 OLD_FX_IMG="/tmp/wallpicker-prev-frame.jpg"
             fi
         else
@@ -249,6 +292,8 @@ if [ "$USE_CYBER_FX" -eq 1 ]; then
         if extract_video_frame "$WALL" "/tmp/wallpicker-next-frame.jpg"; then
             NEW_FX_IMG="/tmp/wallpicker-next-frame.jpg"
         fi
+        # El overlay debe aguantar hasta que mpvpaper esté listo
+        export WP_FX_HOLD_MS=9000
     else
         NEW_FX_IMG="$WALL"
     fi
@@ -287,9 +332,14 @@ if is_video_path "$WALL"; then
             [ -n "$old_mpvp" ] && kill $old_mpvp 2>/dev/null || true
             [ -n "$old_awww" ] && kill $old_awww 2>/dev/null || true
             touch "$FX_EXIT" 2>/dev/null || true
+            sleep 0.1
+            cleanup_stale_sockets
             exit 0
         fi
         printf '%s\n' 'wallpicker apply: new mpvpaper died before rendering' >>"$MPV_LOG"
+        # Reanudar el video viejo si lo habíamos pausado
+        old_sock="$(current_mpv_socket || true)"
+        [ -n "$old_sock" ] && mpv_ipc "$old_sock" '{ "command": ["set_property", "pause", false] }' || true
         exit 1
     fi
     WALL="${HOME}/.config/hypr/themes/cyberpunk/assets/img/lucy_wallpaper.png"
@@ -309,6 +359,7 @@ if [ "$USE_CYBER_FX" -eq 1 ] && [ -n "$NEW_FX_IMG" ]; then
         timeout 5 awww img --transition-type none "$WALL" >>"$AWWW_LOG" 2>&1 || true
         pkill -u "$(id -u)" -x mpvpaper 2>/dev/null || true
         finish_cyber_fx
+        cleanup_stale_sockets
         exit 0
     fi
 fi

@@ -2,7 +2,7 @@
 -- RUEDA DE VENTANAS 2D — HYPRLAND 0.57 NATIVE SCROLLING + SUPER+Z INTELIGENTE
 -- Posicionamiento estructurado y continuo, 0 superposición, sin zoom:
 --   • Rueda lateral nativa C++ "scrolling" (wrap_focus = true, 72% por defecto)
---   • Rueda vertical continua por monitor (animación GPU slidevert + vuelta circular)
+--   • Rueda vertical por monitor (animación GPU slidevert, con tope en inicio y fin)
 --   • SUPER + Z inteligente (1 sola tecla):
 --       - 2 ventanas -> 50% / 50%
 --       - 3 ventanas -> 1 grande izq. + 2 apiladas der. (1 + 2)
@@ -17,7 +17,7 @@
 local M = {}
 
 local DEFAULT_COL_WIDTH = 0.72
-local ROW_DEBOUNCE_MS   = 260   -- evita saltar varias filas de golpe con 2 dedos
+local ROW_DEBOUNCE_MS   = 90    -- tiempo real (ms) para evitar saltos múltiples con touchpad sin frenar la rueda del ratón
 
 -- Persistir estado mínimo en _G (versión wheel_v2)
 local S = _G.__infinite_canvas_state
@@ -70,6 +70,23 @@ end
 local function sorted_tiled_windows(ws_id)
     local wins = tiled_windows(ws_id)
     table.sort(wins, function(a, b)
+        if math.abs(a.at.x - b.at.x) > 35 then
+            return a.at.x < b.at.x
+        end
+        if math.abs(a.at.y - b.at.y) > 20 then
+            return a.at.y < b.at.y
+        end
+        return tostring(a.address) < tostring(b.address)
+    end)
+    return wins
+end
+
+local function sorted_workspace_windows(ws_id)
+    local wins = workspace_windows(ws_id)
+    table.sort(wins, function(a, b)
+        if a.floating ~= b.floating then
+            return not a.floating
+        end
         if math.abs(a.at.x - b.at.x) > 35 then
             return a.at.x < b.at.x
         end
@@ -180,6 +197,31 @@ function M.nav_horizontal(dir)
     end
 end
 
+-- Cambia el foco entre las ventanas del mismo entorno (workspace) con tope en inicio y fin
+function M.cycle_window_in_ws(delta)
+    local ws = active_ws()
+    if not ws then return end
+    local wins = sorted_workspace_windows(ws.id)
+    local n = #wins
+    if n <= 1 then return end
+
+    local cur = hl.get_active_window()
+    local idx = 1
+    if cur then
+        for i, w in ipairs(wins) do
+            if w.address == cur.address then
+                idx = i
+                break
+            end
+        end
+    end
+
+    local step = (delta >= 0) and 1 or -1
+    local target_idx = idx + step
+    if target_idx < 1 or target_idx > n then return end
+    pcall(hl.dispatch, hl.dsp.focus({ window = wins[target_idx] }))
+end
+
 function M.scroll_tape(delta_px)
     local s = (delta_px >= 0) and ("+" .. tostring(math.floor(delta_px))) or tostring(math.floor(delta_px))
     pcall(hl.dispatch, hl.dsp.layout("move " .. s))
@@ -232,10 +274,24 @@ function M.swap_in_view(dir)
     end
 end
 
+local function monotonic_ms()
+    if io and io.open then
+        local ok, f = pcall(io.open, "/proc/uptime", "r")
+        if ok and f then
+            local line = f:read("*l")
+            f:close()
+            local sec = line and tonumber(line:match("^(%S+)"))
+            if sec then return sec * 1000 end
+        end
+    end
+    return os.time() * 1000
+end
+
 function M.step_vertical_row(delta, debounced)
     if debounced then
-        local now = os.clock() * 1000
-        if (now - (S.last_vstep_t or 0)) < ROW_DEBOUNCE_MS then
+        local now = monotonic_ms()
+        local last = S.last_vstep_t or 0
+        if now >= last and (now - last) < ROW_DEBOUNCE_MS then
             return
         end
         S.last_vstep_t = now
@@ -247,21 +303,17 @@ function M.step_vertical_row(delta, debounced)
     if not mon then return end
 
     local base = monitor_row_base(ws)
-    local top_row, last_used, max_row = get_row_bounds(base)
+    local top_row, _, max_row = get_row_bounds(base)
     local cur = ws.id
-    local target
+    local target = cur
 
     if delta > 0 then
         if cur < max_row then
             target = cur + 1
-        else
-            target = top_row
         end
     else
         if cur > top_row then
             target = cur - 1
-        else
-            target = (last_used > top_row) and last_used or max_row
         end
     end
 
@@ -556,6 +608,10 @@ function M.setup()
         pcall(hl.unbind, "SUPER + mouse:272")
         pcall(hl.unbind, "SUPER + mouse:273")
         pcall(hl.unbind, "SUPER + SHIFT + mouse:272")
+        pcall(hl.unbind, "SUPER + mouse_up")
+        pcall(hl.unbind, "SUPER + mouse_down")
+        pcall(hl.unbind, "SUPER + ALT + mouse_up")
+        pcall(hl.unbind, "SUPER + ALT + mouse_down")
         pcall(hl.unbind, "ALT + TAB")
         pcall(hl.unbind, "ALT + SHIFT + TAB")
     end
@@ -602,11 +658,16 @@ function M.setup()
         hl.bind("SUPER + SHIFT + " .. n, function() M.send_to_row_index(n) end)
     end
 
-    -- Rueda lateral y vertical con SUPER + 2 dedos (touchpad) o rueda de ratón
-    hl.bind("SUPER + mouse_left",  function() M.scroll_tape(-140) end)
-    hl.bind("SUPER + mouse_right", function() M.scroll_tape(140)  end)
-    hl.bind("SUPER + mouse_up",    function() M.step_vertical_row(-1, true) end)
-    hl.bind("SUPER + mouse_down",  function() M.step_vertical_row(1,  true) end)
+    -- Rueda del ratón:
+    --   SUPER + scroll       -> cambiar entre ventanas del mismo entorno (workspace)
+    --   SUPER + ALT + scroll -> cambiar de entorno (fila/workspace)
+    --   SUPER + scroll izq/der (touchpad 2 dedos) -> desplazar cinta horizontal
+    hl.bind("SUPER + mouse_left",       function() M.scroll_tape(-140) end)
+    hl.bind("SUPER + mouse_right",      function() M.scroll_tape(140)  end)
+    hl.bind("SUPER + mouse_up",         function() M.cycle_window_in_ws(-1) end)
+    hl.bind("SUPER + mouse_down",       function() M.cycle_window_in_ws(1)  end)
+    hl.bind("SUPER + ALT + mouse_up",   function() M.step_vertical_row(-1, true) end)
+    hl.bind("SUPER + ALT + mouse_down", function() M.step_vertical_row(1,  true) end)
 
     -- Arrastrar / redimensionar nativo (para ventanas flotantes ocasionales con SUPER + Space)
     hl.bind("SUPER + mouse:272",         hl.dsp.window.drag(),   { mouse = true })

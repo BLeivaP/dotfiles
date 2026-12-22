@@ -17,6 +17,7 @@ once("thunar --daemon")
 once("wl-paste --type text --watch cliphist store")
 once("wl-paste --type image --watch cliphist store")
 once("xrandr --output HDMI-A-1 --primary 2>/dev/null || true")
+once("python3 " .. os.getenv("HOME") .. "/.config/quickshell/wallpicker/roll.py autostart")
 
 -- Monitores (HDMI-A-1 principal a la derecha, eDP-1 secundaria a la izquierda)
 -- Un único escritorio infinito por pantalla (WS 1 en HDMI principal, WS 11 [L1] en laptop)
@@ -73,7 +74,7 @@ local spotify_cmd = "sh -c 'if [ -x \"" .. spotify_bin .. "\" ]; then exec \"" .
 hl.bind("SUPER + W",      hl.dsp.exec_cmd("kitty -1"))
 hl.bind("SUPER + Return", hl.dsp.exec_cmd("kitty -1"))
 hl.bind("SUPER + T",      hl.dsp.exec_cmd("kitty -1"))
-hl.bind("SUPER + E",      hl.dsp.exec_cmd("firefox"))
+hl.bind("SUPER + E",      hl.dsp.exec_cmd("env MOZ_ENABLE_WAYLAND=1 LIBVA_DRIVER_NAME=iHD firefox"))
 hl.bind("SUPER + A",      hl.dsp.exec_cmd("thunar"))
 hl.bind("SUPER + D",      hl.dsp.exec_cmd("discord --enable-features=UseOzonePlatform --ozone-platform=wayland"))
 hl.bind("SUPER + S",      hl.dsp.exec_cmd(spotify_cmd))
@@ -82,11 +83,16 @@ hl.bind("SUPER + G",       hl.dsp.exec_cmd("sh -c 'printf \"app-drawer\\n\" | so
 hl.bind("SUPER + I",       hl.dsp.exec_cmd("sh -c 'printf \"toggle-info\\n\" | socat - UNIX-CONNECT:\"$XDG_RUNTIME_DIR/astal/cyberpunk.sock\"'"))
 hl.bind("SUPER + ALT + V", hl.dsp.exec_cmd("bash " .. cyberpunk .. "/scripts/clipboard-menu"))
 hl.bind("SUPER + ALT + W", hl.dsp.exec_cmd("bash " .. os.getenv("HOME") .. "/.config/quickshell/wallpicker/toggle.sh"))
+hl.bind("SUPER + ALT + O", hl.dsp.exec_cmd("bash " .. os.getenv("HOME") .. "/.config/quickshell/rollpanel/toggle.sh"))
 hl.bind("SUPER + B",       hl.dsp.exec_cmd("bash " .. os.getenv("HOME") .. "/.config/hypr/scripts/toggle-btop.sh"))
 hl.bind("SUPER + ALT + B", hl.dsp.exec_cmd("bash " .. os.getenv("HOME") .. "/.config/quickshell/bgmanager/toggle.sh"))
 hl.bind("CTRL + SHIFT + Escape", hl.dsp.exec_cmd("bash " .. os.getenv("HOME") .. "/.config/quickshell/bgmanager/toggle.sh"))
 
 -- Reglas del scratchpad btop (flotante, centrado, sin interferir con el lienzo 2D)
+if not _G.__cyberpunk_user_scan and hl.env then
+    hl.env("MOZ_ENABLE_WAYLAND", "1")
+    hl.env("LIBVA_DRIVER_NAME", "iHD")
+end
 if not _G.__cyberpunk_user_scan and hl.window_rule then
     hl.window_rule({
         name      = "cyber-btop",
@@ -95,6 +101,20 @@ if not _G.__cyberpunk_user_scan and hl.window_rule then
         center    = true,
         size      = "82% 82%",
         workspace = "special:btop",
+    })
+    -- Firefox opaco y sin blur para máximo rendimiento en Intel Iris Xe
+    hl.window_rule({
+        name    = "firefox-perf",
+        match   = { class = "^(firefox)$" },
+        opacity = 1.0,
+        no_blur = true,
+    })
+end
+if not _G.__cyberpunk_user_scan and hl.layer_rule then
+    hl.layer_rule({
+        name    = "wallpicker-fx",
+        match   = { namespace = "^wallpicker_fx$" },
+        no_anim = true,
     })
 end
 

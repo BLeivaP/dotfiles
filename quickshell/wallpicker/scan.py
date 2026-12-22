@@ -168,6 +168,13 @@ def scan_wallpapers() -> dict:
 
     current = read_current_wallpaper()
     theme = read_theme_colors()
+    roll_status = {}
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import roll as roll_mod
+        roll_status = roll_mod.build_status()
+    except Exception:
+        pass
     # Sort: folders then name, with videos & images cleanly ordered
     items.sort(key=lambda x: (x["folder"].lower(), x["name"].lower()))
     return {
@@ -178,6 +185,7 @@ def scan_wallpapers() -> dict:
         "palette": theme["palette"],
         "folders": sorted(folders, key=str.lower),
         "items": items,
+        "roll": roll_status,
     }
 
 

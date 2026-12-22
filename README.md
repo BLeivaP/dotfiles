@@ -47,7 +47,10 @@ Configuración personal de **Arch Linux + Hyprland** basada en una versión modi
 │       └── toggle-btop.sh        # Toggle del scratchpad de btop
 ├── quickshell/
 │   ├── bgmanager/                # Gestor de bandeja, apps en segundo plano y procesos
+│   ├── rollpanel/                # Panel ROLL // FAVORITOS (intervalo, animación, modo)
 │   └── wallpicker/               # Selector GPU de wallpapers (imágenes y videos)
+│       ├── roll.py               # Daemon de rotación aleatoria de favoritos
+│       └── fx/                   # Overlay de transición + shaders GLSL (glitch/scan/shutter/pulse)
 ├── xdg-desktop-portal/           # Configuración de portales para Hyprland
 ├── zsh/
 │   └── .zshrc                    # Wrappers de apps GUI + auto-fastfetch en Kitty
@@ -63,6 +66,7 @@ Configuración personal de **Arch Linux + Hyprland** basada en una versión modi
 | `SUPER + W` / `SUPER + Return` / `SUPER + T` | Terminal (`kitty -1`) |
 | `SUPER + G` | Selector de aplicaciones (`appdrawer`) |
 | `SUPER + ALT + W` | Selector de wallpapers (`wallpicker`) |
+| `SUPER + ALT + O` | Panel del roll de favoritos (`rollpanel`) |
 | `SUPER + B` | Toggle scratchpad de `btop` |
 | `SUPER + ALT + B` / `CTRL + SHIFT + Esc` | Gestor de bandeja y apps en segundo plano (`bgmanager`) |
 | `SUPER + ALT + V` | Historial del portapapeles (`cliphist`) |
@@ -80,7 +84,11 @@ Configuración personal de **Arch Linux + Hyprland** basada en una versión modi
 # Base Hyprland + utilidades
 sudo pacman -S hyprland hypridle kitty zsh fastfetch btop jq socat \
   cliphist wl-clipboard python thunar blueman network-manager-applet \
-  brightnessctl playerctl xdg-desktop-portal-hyprland polkit-gnome
+  brightnessctl playerctl xdg-desktop-portal-hyprland polkit-gnome \
+  qt6-shadertools ffmpeg mpvpaper
+
+# Los shaders del roll ya vienen compilados (*.frag.qsb). Si editas un .frag:
+# /usr/lib/qt6/bin/qsb --qt6 -o X.frag.qsb X.frag
 
 # AUR (ejemplo con yay): Quickshell y CyberArch-Shell
 # - quickshell (Qt6 / QML)
