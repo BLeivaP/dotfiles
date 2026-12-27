@@ -8,8 +8,44 @@ CYBERPUNK="$HOME/.config/hypr/themes/cyberpunk"
 SOCK="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/astal/cyberpunk.sock"
 STAMP="${XDG_RUNTIME_DIR:-/tmp}/hypr-multimon-hotplug.stamp"
 
+AUDIO_CARD="alsa_card.pci-0000_00_1f.3"
+AUDIO_HDMI="output:hdmi-stereo+input:analog-stereo"
+AUDIO_LAPTOP="output:analog-stereo+input:analog-stereo"
+
 notify_msg() {
     command -v notify-send >/dev/null 2>&1 && notify-send -t 2200 "Pantalla" "$1" 2>/dev/null || true
+}
+
+set_audio_output() {
+    local mode="${1:-}"
+    command -v pactl >/dev/null 2>&1 || return 0
+    case "$mode" in
+        hdmi)
+            # Solo cambiar a HDMI si el perfil está disponible en la tarjeta
+            if pactl list cards 2>/dev/null | grep -q "output:hdmi-stereo+input:analog-stereo.*available: yes"; then
+                pactl set-card-profile "$AUDIO_CARD" "$AUDIO_HDMI" >/dev/null 2>&1 || true
+                pactl set-default-sink "alsa_output.pci-0000_00_1f.3.hdmi-stereo" >/dev/null 2>&1 || true
+            fi
+            ;;
+        laptop)
+            pactl set-card-profile "$AUDIO_CARD" "$AUDIO_LAPTOP" >/dev/null 2>&1 || true
+            pactl set-default-sink "alsa_output.pci-0000_00_1f.3.analog-stereo" >/dev/null 2>&1 || true
+            ;;
+        toggle)
+            local active
+            active="$(pactl list cards 2>/dev/null | awk -v c="$AUDIO_CARD" '
+                $0 ~ "Name: "c {found=1}
+                found && /Active Profile:/ {print $3; exit}
+            ')"
+            if [ "$active" = "$AUDIO_HDMI" ]; then
+                set_audio_output laptop
+                notify_msg "Audio → Altavoces del notebook"
+            else
+                set_audio_output hdmi
+                notify_msg "Audio → HDMI"
+            fi
+            ;;
+    esac
 }
 
 get_external_monitor() {
@@ -343,15 +379,21 @@ handle_hotplug() {
     if [ -z "$ext" ]; then
         # Seguridad: al desconectar HDMI, encender siempre eDP-1 para no quedar en negro
         apply_laptop_only ""
+        set_audio_output laptop
     elif lid_is_closed; then
         apply_hdmi_only "$ext"
+        set_audio_output hdmi
     elif [ "${enabled_count:-0}" -eq 0 ]; then
         apply_extend "$ext"
+        set_audio_output hdmi
+    else
+        set_audio_output hdmi
     fi
 
     (
         sleep 1.2
         sync_layout
+        set_audio_output "$([ -n "$ext" ] && echo hdmi || echo laptop)"
         bash "$CYBERPUNK/scripts/set-wallpaper" >/dev/null 2>&1 || true
     ) &
 }
@@ -364,6 +406,7 @@ handle_resume() {
     else
         apply_extend "$ext"
     fi
+    set_audio_output "$([ -n "$ext" ] && echo hdmi || echo laptop)"
     ( sleep 0.5; sync_layout ) &
     refresh_wallpaper
 }
@@ -379,6 +422,7 @@ case "$cmd" in
     lid)         handle_lid "${1:?close|open required}" ;;
     on-hotplug)  handle_hotplug ;;
     on-resume)   handle_resume ;;
+    audio)       set_audio_output "${1:-toggle}" ;;
     sync-layout|normalize) sync_layout ;;
-    *)           echo "usage: $0 {ws-go|ws-move|focus-mon|move-win|cycle-mode|lid|on-hotplug|on-resume|sync-layout} [arg]" >&2; exit 2 ;;
+    *)           echo "usage: $0 {ws-go|ws-move|focus-mon|move-win|cycle-mode|lid|on-hotplug|on-resume|audio|sync-layout} [arg]" >&2; exit 2 ;;
 esac

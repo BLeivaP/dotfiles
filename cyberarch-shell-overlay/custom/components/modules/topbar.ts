@@ -1,7 +1,7 @@
 // TopBar — Barra superior minimalista con islas flotantes integrada en CyberArch-Shell
 // Diseño: 3 islas flotantes translúcidas con estética cyberpunk unificada a la paleta activa,
 // workspaces 1..5+ por monitor + ventana activa (izq), reloj + fecha (centro),
-// portapapeles compacto + CPU/RAM/BAT con mini-barras segmentadas + red (der).
+// portapapeles compacto + CPU/RAM/BAT/audio con mini-barras segmentadas + red (der).
 
 import { Window, Box, DrawingArea, EventBox, Anchor, Layer, Exclusivity, setFocusedMonitorGeometry } from "./widget.ts"
 import Gtk from "gi://Gtk?version=3.0"
@@ -10,6 +10,7 @@ import GtkLayerShell from "gi://GtkLayerShell?version=0.1"
 import GdkPixbuf from "gi://GdkPixbuf"
 import Gio from "gi://Gio"
 import GLib from "gi://GLib"
+import AstalWp from "gi://AstalWp"
 import { interval, execAsync } from "astal"
 import { CYBER_DIR } from "../../env.ts"
 import { NEON, f, RGB, onColorChange } from "./colors.ts"
@@ -63,6 +64,7 @@ interface MonWsState {
     workspaces: number[]
     occupied: Set<number>
     windows: WinEntry[]
+    hasFullscreen: boolean
 }
 
 let monStates: MonWsState[] = []
@@ -78,27 +80,62 @@ let netLabel = "OFF"
 let netKind = "wifi"
 let netLinked = false
 let clipCount = 0
+let volPct = 50
+let volMuted = false
 
 let prevCpuTotal = 0
 let prevCpuIdle = 0
 
-const batDir = ((): string | null => {
+const findBatDir = (): string | null => {
     try {
         const d = GLib.Dir.open("/sys/class/power_supply", 0)
+        const candidates: string[] = []
         let n: string | null
         while ((n = d.read_name())) {
             const p = `/sys/class/power_supply/${n}`
-            if (read(`${p}/type`).trim() === "Battery") return p
+            if (read(`${p}/type`).trim() !== "Battery") continue
+            const cap = read(`${p}/capacity`).trim()
+            if (cap === "" || !Number.isFinite(Number(cap))) continue
+            candidates.push(n)
         }
+        if (candidates.length === 0) return null
+        candidates.sort((a, b) => {
+            const aBat = a.startsWith("BAT") ? 0 : 1
+            const bBat = b.startsWith("BAT") ? 0 : 1
+            if (aBat !== bBat) return aBat - bBat
+            return a.localeCompare(b)
+        })
+        return `/sys/class/power_supply/${candidates[0]}`
     } catch {}
     return null
-})()
+}
+
+let batDir: string | null = findBatDir()
 hasBat = batDir !== null
 
+interface BarEntry {
+    mon: any
+    win: any
+    area: any
+    bottom: boolean
+}
+const barEntries: Set<BarEntry> = new Set()
 const barAreas: Set<any> = new Set()
 const queueRedrawAll = () => {
     for (const a of barAreas) {
         try { a.queue_draw() } catch {}
+    }
+}
+const syncBarLayers = () => {
+    for (const entry of barEntries) {
+        const hasFs = !!resolveMonState(entry.mon)?.hasFullscreen
+        if (hasFs === entry.bottom) continue
+        entry.bottom = hasFs
+        try {
+            const L = hasFs ? Layer.BOTTOM : Layer.TOP
+            if (typeof entry.win.set_layer === "function") entry.win.set_layer(L)
+            else GtkLayerShell.set_layer(entry.win, hasFs ? GtkLayerShell.Layer.BOTTOM : GtkLayerShell.Layer.TOP)
+        } catch {}
     }
 }
 
@@ -137,9 +174,23 @@ const sampleCpuRam = () => {
 }
 
 const sampleBattery = () => {
-    if (!batDir) return
+    if (!batDir) {
+        batDir = findBatDir()
+        hasBat = batDir !== null
+        if (!batDir) return
+    }
     try {
-        batPct = Math.max(0, Math.min(100, parseInt(read(`${batDir}/capacity`).trim()) || 0))
+        const rawCap = read(`${batDir}/capacity`).trim()
+        if (rawCap === "" || !Number.isFinite(Number(rawCap))) {
+            batDir = findBatDir()
+            hasBat = batDir !== null
+            if (!batDir) return
+            const retryCap = read(`${batDir}/capacity`).trim()
+            if (retryCap === "" || !Number.isFinite(Number(retryCap))) return
+            batPct = Math.max(0, Math.min(100, parseInt(retryCap) || 0))
+        } else {
+            batPct = Math.max(0, Math.min(100, parseInt(rawCap) || 0))
+        }
         const st = read(`${batDir}/status`).trim()
         batCharging = st === "Charging" || st === "Full"
     } catch {}
@@ -185,6 +236,80 @@ const sampleClipboard = async () => {
     }
 }
 
+let volBusy = false
+const sampleVolume = async () => {
+    if (volBusy) return
+    volBusy = true
+    try {
+        const out = await execAsync(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"])
+        const m = out.match(/([\d.]+)/)
+        if (m) volPct = Math.max(0, Math.min(150, Math.round(parseFloat(m[1]) * 100)))
+        volMuted = /MUTED/i.test(out)
+        queueRedrawAll()
+    } catch {}
+    finally { volBusy = false }
+}
+
+let wpBound = false
+let boundSpeaker: any = null
+let boundSpeakerIds: number[] = []
+const bindWirePlumber = () => {
+    if (wpBound) return
+    wpBound = true
+    try {
+        const wp: any = AstalWp.get_default()
+        const audio = wp?.audio ?? wp
+        const attachSpeaker = () => {
+            if (boundSpeaker && boundSpeakerIds.length) {
+                for (const id of boundSpeakerIds) {
+                    try { boundSpeaker.disconnect(id) } catch {}
+                }
+            }
+            boundSpeaker = null
+            boundSpeakerIds = []
+            const spk = audio?.defaultSpeaker ?? wp?.defaultSpeaker
+            if (!spk) return
+            boundSpeaker = spk
+            const sync = () => {
+                const v = Number(spk.volume)
+                if (Number.isFinite(v)) volPct = Math.max(0, Math.min(150, Math.round(v * 100)))
+                volMuted = !!spk.mute
+                queueRedrawAll()
+            }
+            try { boundSpeakerIds.push(spk.connect("notify::volume", sync)) } catch {}
+            try { boundSpeakerIds.push(spk.connect("notify::mute", sync)) } catch {}
+            sync()
+        }
+        try { audio?.connect?.("notify::default-speaker", attachSpeaker) } catch {}
+        attachSpeaker()
+    } catch {}
+}
+
+const toggleMute = () => {
+    volMuted = !volMuted
+    queueRedrawAll()
+    execAsync(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"])
+        .then(() => sampleVolume())
+        .catch(() => {})
+}
+
+const stepVolume = (dir: number) => {
+    if (dir > 0) {
+        volMuted = false
+        volPct = Math.min(100, volPct + 5)
+        queueRedrawAll()
+        execAsync(["sh", "-c", "wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 && wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"])
+            .then(() => sampleVolume())
+            .catch(() => {})
+    } else if (dir < 0) {
+        volPct = Math.max(0, volPct - 5)
+        queueRedrawAll()
+        execAsync(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%-"])
+            .then(() => sampleVolume())
+            .catch(() => {})
+    }
+}
+
 let hyprBusy = false
 export const refreshTopBarHypr = async () => {
     if (hyprBusy) return
@@ -214,10 +339,12 @@ export const refreshTopBarHypr = async () => {
         }
 
         const winsByWs = new Map<number, WinEntry[]>()
+        const fsWs = new Set<number>()
         for (const c of clients) {
             if (!c || c.mapped === false || c.hidden) continue
             const wsId = Number(c?.workspace?.id ?? 0)
             if (wsId <= 0) continue
+            if (Number(c.fullscreen) === 2) fsWs.add(wsId)
             if (!winsByWs.has(wsId)) winsByWs.set(wsId, [])
             winsByWs.get(wsId)!.push({
                 address: String(c.address || ""),
@@ -255,10 +382,12 @@ export const refreshTopBarHypr = async () => {
                 workspaces: sorted,
                 occupied: occ,
                 windows: winsByWs.get(act) || [],
+                hasFullscreen: fsWs.has(act),
             }
         })
         const focusedMon = monStates.find(m => m.focused)
         if (focusedMon) setFocusedMonitorGeometry(focusedMon.x, focusedMon.y)
+        syncBarLayers()
         queueRedrawAll()
     } catch {}
     finally { hyprBusy = false }
@@ -370,11 +499,14 @@ const ensurePolling = () => {
     sampleBattery()
     sampleNetwork()
     sampleClipboard()
+    bindWirePlumber()
+    sampleVolume()
     refreshTopBarHypr()
     interval(3000, () => { sampleCpuRam(); queueRedrawAll() })
     interval(10000, () => { sampleBattery(); queueRedrawAll() })
     interval(12000, () => { sampleNetwork() })
     interval(3500, () => { sampleClipboard() })
+    interval(15000, () => { sampleVolume() })
     interval(10000, () => { queueRedrawAll() })
     onColorChange(queueRedrawAll)
     onLangChange(queueRedrawAll)
@@ -387,6 +519,7 @@ interface HitBox {
     x1: number
     id: string
     onClick: (btn: number) => void
+    onScroll?: (dir: number) => void
 }
 
 const setRGB = (ctx: any, col: RGB, a = 1) => {
@@ -536,6 +669,10 @@ export const TopBarWindow = (mon: any) => {
         const baseY = Math.round(midY + 4.8)
 
         const mState = resolveMonState(mon)
+        if (mState?.hasFullscreen) {
+            hits = []
+            return false
+        }
 
         // ══════════════════════════════════════════════════════════════════════
         // 1. ISLA IZQUIERDA: Workspaces 1..5+ del monitor + iconos de apps abiertas
@@ -743,6 +880,7 @@ export const TopBarWindow = (mon: any) => {
             col: RGB
             barPct?: number
             onClick: (btn: number) => void
+            onScroll?: (dir: number) => void
         }
 
         const segs: RightSeg[] = []
@@ -790,6 +928,24 @@ export const TopBarWindow = (mon: any) => {
                 onClick: () => { try { toggleModal("bat", mon) } catch {} },
             })
         }
+
+        const volIco = (volMuted || volPct === 0) ? "󰖁" : (volPct <= 33 ? "󰕿" : (volPct <= 66 ? "󰖀" : "󰕾"))
+        const volCol = volMuted ? WARN_RED : (volPct > 100 ? WARN_AMBER : acc)
+        segs.push({
+            id: "vol",
+            icon: volIco,
+            label: volMuted ? "MUTE" : `${volPct}%`,
+            col: volCol,
+            barPct: volMuted ? 0 : Math.min(100, volPct),
+            onClick: (btn: number) => {
+                if (btn === 2 || btn === 3) {
+                    toggleMute()
+                } else {
+                    try { toggleModal("vol", mon) } catch {}
+                }
+            },
+            onScroll: (dir: number) => { stepVolume(dir) },
+        })
 
         const netIco = !netLinked ? "󰖪" : (netKind === "ethernet" ? "󰈀" : "󰖩")
         const netShort = netLinked ? (netLabel.length > 10 ? netLabel.slice(0, 9) + "…" : netLabel) : "OFF"
@@ -840,7 +996,7 @@ export const TopBarWindow = (mon: any) => {
                 drawMiniBar(ctx, px, midY, s.barPct!, s.col)
             }
 
-            nextHits.push({ x0: sx, x1: sx + s.totalW, id: s.id, onClick: s.onClick })
+            nextHits.push({ x0: sx, x1: sx + s.totalW, id: s.id, onClick: s.onClick, onScroll: s.onScroll })
             sx += s.totalW
             if (idx < measured.length - 1) {
                 drawDivider(ctx, sx, midY, acc)
@@ -854,7 +1010,13 @@ export const TopBarWindow = (mon: any) => {
 
     const evt = EventBox({ child: area })
     try {
-        evt.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
+        evt.add_events(
+            Gdk.EventMask.BUTTON_PRESS_MASK |
+            Gdk.EventMask.POINTER_MOTION_MASK |
+            Gdk.EventMask.LEAVE_NOTIFY_MASK |
+            Gdk.EventMask.SCROLL_MASK |
+            Gdk.EventMask.SMOOTH_SCROLL_MASK,
+        )
     } catch {}
 
     evt.connect("motion-notify-event", (_w: any, e: any) => {
@@ -893,6 +1055,49 @@ export const TopBarWindow = (mon: any) => {
         return false
     })
 
+    let smoothAcc = 0
+    let smoothTs = 0
+    evt.connect("scroll-event", (_w: any, e: any) => {
+        let x = -1
+        try { const c = e.get_coords?.(); if (c && c.length >= 2) x = c[1] } catch {}
+        const found = hits.find(h => x >= h.x0 && x <= h.x1)
+        if (!found?.onScroll) return false
+
+        let dir = 0
+        try {
+            const dRes = e.get_scroll_direction?.()
+            const sdir = Array.isArray(dRes) ? (dRes[0] ? dRes[1] : Gdk.ScrollDirection.SMOOTH) : dRes
+            if (sdir === Gdk.ScrollDirection.UP) {
+                dir = 1
+            } else if (sdir === Gdk.ScrollDirection.DOWN) {
+                dir = -1
+            } else {
+                const deltas = e.get_scroll_deltas?.()
+                if (deltas && deltas[0]) {
+                    const dy = Number(deltas[2]) || 0
+                    if (dy !== 0) {
+                        const now = Date.now()
+                        if (now - smoothTs > 350 || (smoothAcc !== 0 && Math.sign(-dy) !== Math.sign(smoothAcc))) {
+                            smoothAcc = 0
+                        }
+                        smoothTs = now
+                        smoothAcc += -dy
+                        if (Math.abs(smoothAcc) >= 0.35) {
+                            dir = smoothAcc > 0 ? 1 : -1
+                            smoothAcc = 0
+                        }
+                    }
+                }
+            }
+        } catch {}
+
+        if (dir !== 0) {
+            found.onScroll(dir)
+            return true
+        }
+        return false
+    })
+
     const win = Window({
         name: "topbar",
         className: "aug topbar",
@@ -905,7 +1110,11 @@ export const TopBarWindow = (mon: any) => {
     const applyZone = () => {
         try { GtkLayerShell.set_exclusive_zone(win, EXCLUSIVE_H) } catch {}
     }
+    const entry: BarEntry = { mon, win, area, bottom: false }
+    barEntries.add(entry)
+    try { win.connect("destroy", () => { barEntries.delete(entry) }) } catch {}
     applyZone()
+    syncBarLayers()
     try { win.connect("realize", applyZone) } catch {}
     try { win.connect("map", applyZone) } catch {}
     return win

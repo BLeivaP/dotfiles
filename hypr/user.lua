@@ -102,11 +102,12 @@ if not _G.__cyberpunk_user_scan and hl.window_rule then
         size      = "82% 82%",
         workspace = "special:btop",
     })
-    -- Firefox opaco y sin blur para máximo rendimiento en Intel Iris Xe
+    -- Firefox completamente opaco (sobrescribe active/inactive/fullscreen opacity) y sin blur
     hl.window_rule({
         name    = "firefox-perf",
         match   = { class = "^(firefox)$" },
-        opacity = 1.0,
+        opacity = "1.0 override 1.0 override 1.0 override",
+        opaque  = true,
         no_blur = true,
     })
 end

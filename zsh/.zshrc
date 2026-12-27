@@ -1,5 +1,13 @@
 # Created by newuser for 5.9.2
 
+# Incluir ~/.local/bin en PATH (sin duplicados)
+typeset -U path
+path=("$HOME/.local/bin" $path)
+export PATH
+
+# Atajo corto para el bot de Discord local
+alias acria-bot-local='acria-local'
+
 # Abrir cualquier comando desvinculado de la terminal
 abrir() {
   setsid -f "$@" </dev/null >/dev/null 2>&1

@@ -7,7 +7,7 @@ Configuración personal de **Arch Linux + Hyprland** basada en una versión modi
 ## Qué incluye
 
 - **Overlay sobre CyberArch-Shell (`cyberarch-shell-overlay/`)** — Parche limpio respecto al commit base upstream más módulos propios:
-  - **Barra superior (`topbar.ts`):** barra modular estilo Cyberpunk con zona exclusiva calibrada (`GtkLayerShell`).
+  - **Barra superior (`topbar.ts`):** barra modular estilo Cyberpunk con zona exclusiva calibrada (`GtkLayerShell`), workspaces, iconos de apps, reloj, portapapeles, CPU/RAM/batería, **control rápido de audio** (scroll subir/bajar volumen, clic derecho/medio mutear, clic izquierdo abre el panel completo de entradas/salidas/apps) y red.
   - **Selector de aplicaciones (`appdrawer.ts` + `appcatalog.ts`):** lanzador visual con filtrado de apps `.desktop` y sonido de navegación (`drawer_hover.ogg`).
   - **Portapapeles y energía (`clipboard-menu`, `cmodal.ts`):** historial con `cliphist` y selector de perfiles compatible con `tlpctl` y `powerprofilesctl`.
 - **Selector de Wallpapers en Quickshell (`quickshell/wallpicker/`)** — Interfaz acelerada por GPU con soporte de imágenes y videos, previsualización en vivo, caché de miniaturas, favoritos, **Roll aleatorio de favoritos** (`roll.py`, rotación con transiciones glitch/scan/shutter/pulse) y efectos (`fx/`), y paleta sincronizada automáticamente con CyberArch.
@@ -15,8 +15,8 @@ Configuración personal de **Arch Linux + Hyprland** basada en una versión modi
   - **Bandeja (`SystemTray` / SNI):** iconos activos con menú contextual DBusMenu integrado dentro del HUD.
   - **Apps:** aplicaciones agrupadas (en pantalla, ocultas y en segundo plano) con CPU/RAM y acciones de enfocar, cerrar o forzar cierre.
   - **Procesos:** vista filtrable y ordenable por RAM/CPU con acceso directo a `btop`.
-- **Lienzo Infinito 2D (`hypr/infinite_canvas.lua`)** — Navegación espacial continua sobre un escritorio 2D por monitor con zoom libre, encuadre general (`SUPER + Z`), zoom de trabajo (`SUPER + X`) y panning con ratón o teclado.
-- **Gestión multipantalla y reposo (`hypr/scripts/multimon.sh`, `hypr/hypridle.conf`)** — Cambio rápido entre modo Extendido, Espejo, Solo HDMI y Solo Laptop, con soporte de hotplug, manejo de tapa cerrada y reanudación tras suspensión.
+- **Lienzo Infinito / Scrolling (`hypr/infinite_canvas.lua`)** — Navegación continua de ventanas y entornos por monitor (`SUPER + scroll` y `SUPER + ALT + scroll` con tope), multiventana inteligente (`SUPER + Z`), ancho completo reversible (`SUPER + X`) y apilado vertical (`SUPER + V`).
+- **Gestión multipantalla, audio HDMI y reposo (`hypr/scripts/multimon.sh`, `hypr/hypridle.conf`)** — Cambio rápido entre modo Extendido, Espejo, Solo HDMI y Solo Laptop con cambio de salida de audio HDMI/notebook, soporte de hotplug, manejo de tapa cerrada y reanudación tras suspensión.
 - **`btop` en scratchpad dinámico (`btop/` + `hypr/scripts/toggle-btop.sh`)** — Ventana flotante dedicada (`special:btop`) con tema generado automáticamente desde `shell_colors.lua` y recarga en caliente (`SIGUSR2`).
 - **Fastfetch Cyberpunk HUD (`fastfetch/`)** — Panel estilo HUD con barras de uso y emblema geométrico personalizado (`logo.png`) renderizado con protocolo gráfico nativo de Kitty (`kitty-direct`).
 - **Zsh (`zsh/.zshrc`)** — Función `abrir()`, envoltorio automático para lanzar apps gráficas desvinculadas de la terminal y arranque automático de `fastfetch` en sesiones interactivas de Kitty.
@@ -70,7 +70,7 @@ Configuración personal de **Arch Linux + Hyprland** basada en una versión modi
 | `SUPER + B` | Toggle scratchpad de `btop` |
 | `SUPER + ALT + B` / `CTRL + SHIFT + Esc` | Gestor de bandeja y apps en segundo plano (`bgmanager`) |
 | `SUPER + ALT + V` | Historial del portapapeles (`cliphist`) |
-| `SUPER + Z` / `SUPER + X` | Zoom panorámico / zoom de trabajo en lienzo 2D |
+| `SUPER + Z` / `SUPER + X` / `SUPER + V` | Multiventana inteligente (50/50, 1+2, 2×2) / 100% ancho / apilar vertical |
 | `SUPER + M` / `SUPER + ALT + M` | Cambiar foco / mover ventana entre monitores |
 | `SUPER + P` | Rotar modo de pantalla (Extendido / Espejo / HDMI / Laptop) |
 | `SUPER + F` / `SUPER + Space` | Pantalla completa / alternar flotante |

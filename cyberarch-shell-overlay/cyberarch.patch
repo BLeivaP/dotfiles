@@ -1127,6 +1127,18 @@ index 7a79ef6..4b76682 100644
      else { for (const k in cregistry) cregistry[k].close() }
  }
  export const isModalOpen = (name) => { if (name === "mic") name = "vol"; return cregistry[name] ? cregistry[name].isOpen() : false }
+diff --git a/components/modules/config.ts b/components/modules/config.ts
+index 2066be7..59b464f 100644
+--- a/components/modules/config.ts
++++ b/components/modules/config.ts
+@@ -12,6 +12,7 @@ const DEF: Record<string, CfgVal> = {
+  animGauge: true, animNotif: true, animMusic: true, animWheel: true,
+ 
+  snd: true, sndNotif: true, sndNotifFile: "",
++ notifDnd: false,
+  sndWheel: true, sndWheelStart: "", sndWheelActive: "", sndWheelEnd: "",
+  sndOverlay: true, sndOverlayFile: "", sndKillFile: "",
+ 
 diff --git a/components/modules/glass.ts b/components/modules/glass.ts
 index 203ebdf..adf771b 100644
 --- a/components/modules/glass.ts
@@ -1210,9 +1222,18 @@ index e849d30..6acbfc7 100644
          const bcol = gaugeColor(slotKey("bat"), mFrac("bat") * 100)
          const bx = 18, by = 14, BSZ = 40
 diff --git a/components/modules/notifpopup.ts b/components/modules/notifpopup.ts
-index 100493e..6350dff 100644
+index 100493e..1cc334d 100644
 --- a/components/modules/notifpopup.ts
 +++ b/components/modules/notifpopup.ts
+@@ -9,7 +9,7 @@ import { setReadFilter, removeFromHistory } from "./notifmessages.ts"
+ import { dockNotifDecr } from "./dock.ts"
+ import { passthrough } from "./anim.ts"
+ import { NEON, USER_A, onColorChange, glassAlpha, glassMode, tintSurface, imgTint, neonBtn, isOvr, notifIconTint } from "./colors.ts"
+-import { sndOn, sndFile, animOn } from "./config.ts"
++import { cfgBool, sndOn, sndFile, animOn } from "./config.ts"
+ import { t, getLang, LANG_ORDER } from "./i18n.ts"
+ import { measureTextWidth } from "./glass.ts"
+ 
 @@ -68,6 +68,7 @@ let area: any = null, loop: any = null, win: any = null
  const projPath = (ctx: any, pts: [number, number][]) => { ctx.newPath(); pts.forEach(([u, v], i) => { const [x, y] = plane.project(u, v); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y) }); ctx.closePath() }
  const drawIcon = (ctx: any, surf: any, u: number, v: number, targetW: number, a: number, glow = false, glitch = 0, tint: [number, number, number] | null = null) => {
@@ -1229,6 +1250,19 @@ index 100493e..6350dff 100644
      const g = 1 - clamp(p), s = scramble(text, g)
      if (g > 0.04) {
          const ox = 1.4 + g * 2.6
+@@ -310,7 +312,12 @@ export const notifDismiss = () => {
+     }
+ }
+ 
++export const notifClearPopups = () => {
++    for (const m of [...msgs]) removeMsg(m)
++}
++
+ const add = (n: any) => {
++    if (cfgBool("notifDnd")) return
+     const appName = (n?.app_name || "").toString().trim()
+     const summary = (n?.summary || "").toString().trim()
+     const body = (n?.body || "").toString().replace(/\s+/g, " ").trim()
 diff --git a/components/modules/proj.ts b/components/modules/proj.ts
 index 4249546..4052c1c 100644
 --- a/components/modules/proj.ts
@@ -1567,10 +1601,10 @@ index 64b878a..119571f 100644
  }
  
 diff --git a/core.ts b/core.ts
-index c9b00d7..ad89d83 100644
+index c9b00d7..e6723db 100644
 --- a/core.ts
 +++ b/core.ts
-@@ -13,6 +13,7 @@ import { COMPONENTS_DIR, CYBER_DIR, SCREEN_WIDTH, SCREEN_HEIGHT, scaleOf } from
+@@ -13,12 +13,14 @@ import { COMPONENTS_DIR, CYBER_DIR, SCREEN_WIDTH, SCREEN_HEIGHT, scaleOf } from
  import { loadUserColors } from "./components/modules/colors.ts"
  import { applyWmRules, applyWmFromTheme } from "./components/modules/wmconfig.ts"
  import { Monitors, setWorkspaceBadge } from "./components/modules/monitors.ts"
@@ -1578,7 +1612,15 @@ index c9b00d7..ad89d83 100644
  import { SidePanel, openCityModal, openForecastModal } from "./components/modules/sidepanel.ts"
  import { MarketsPanel, openMarketsModal } from "./components/modules/markets.ts"
  import { openTimeModal } from "./components/modules/timeset.ts"
-@@ -32,7 +33,8 @@ import { CModalWindows, toggleModal } from "./components/modules/cmodal.ts"
+ import { Toggles, HorizDock } from "./components/modules/dock.ts"
+ import { OsdWindow } from "./components/modules/osd.ts"
+-import { NotifPopupWindow, notifReadCurrent, notifDismiss } from "./components/modules/notifpopup.ts"
++import { NotifPopupWindow, notifReadCurrent, notifDismiss, notifClearPopups } from "./components/modules/notifpopup.ts"
++import { cfgBool, setCfg } from "./components/modules/config.ts"
+ import { NotifHudWindow, toggleNotifHud, dismissAll, isDetailView } from "./components/modules/notifmessages.ts"
+ import {
+  WsAnimWindow, triggerWsSwitch, BannerWindow, triggerShutter,
+@@ -32,7 +34,8 @@ import { CModalWindows, toggleModal } from "./components/modules/cmodal.ts"
  import { openKbConflictsModal } from "./components/modules/kbconflicts.ts"
  import { AurBarWindow, dismissAurBar, dismissThemeBar, showInstalled } from "./components/modules/aurbar.ts"
  import { LauncherWindow } from "./components/modules/launcher.ts"
@@ -1588,7 +1630,7 @@ index c9b00d7..ad89d83 100644
  import { PlayerWindow, togglePlayer } from "./components/modules/player.ts"
  import { NowPlayingWindow } from "./components/modules/nowplaying.ts"
  import { hudLayout, onHudLayout, placeHudWindow } from './components/modules/hud-layout.ts'
-@@ -71,6 +73,8 @@ const surface = (mon, name, anchor, child, extra = {}) => {
+@@ -71,6 +74,8 @@ const surface = (mon, name, anchor, child, extra = {}) => {
  }
  
  let hudOnTop = false
@@ -1597,7 +1639,7 @@ index c9b00d7..ad89d83 100644
  
  const Cairo = (imports as any).cairo
  const shapedRegion = (win, rectFill) => {
-@@ -115,14 +119,21 @@ const surfaceRect = (win) => {
+@@ -115,14 +120,21 @@ const surfaceRect = (win) => {
   let mx = 0, my = 0, mw = SCREEN_WIDTH, mh = SCREEN_HEIGHT
   try { const g = (win as any).gdkmonitor?.get_geometry?.(); if (g) { mx = g.x; my = g.y; mw = g.width; mh = g.height } } catch {}
   const L = !!(a & Anchor.LEFT), Rr = !!(a & Anchor.RIGHT), T = !!(a & Anchor.TOP), Bm = !!(a & Anchor.BOTTOM)
@@ -1621,7 +1663,7 @@ index c9b00d7..ad89d83 100644
   if (hudOnTop) {
   const aw = win.get_allocated_width?.() || 0, ah = win.get_allocated_height?.() || 0
   if (aw > 0 && ah > 0) {
-@@ -132,7 +143,13 @@ const applyHudInput = (win) => {
+@@ -132,7 +144,13 @@ const applyHudInput = (win) => {
   }
   return
   }
@@ -1636,7 +1678,7 @@ index c9b00d7..ad89d83 100644
   gw.input_shape_combine_region(r || null, 0, 0)
  } catch {}
  }
-@@ -147,6 +164,7 @@ const deferShape = (win) => {
+@@ -147,6 +165,7 @@ const deferShape = (win) => {
   })
  }
  const monitorWindows = new Map<any, { key: string; wins: any[] }>()
@@ -1644,7 +1686,7 @@ index c9b00d7..ad89d83 100644
  const wiredHudWins = new WeakSet<any>()
  const watchedMonitors = new WeakSet<any>()
  const wireHudWindow = (win) => {
-@@ -192,12 +210,16 @@ const syncMonitorWindows = () => {
+@@ -192,12 +211,16 @@ const syncMonitorWindows = () => {
   if (key === entry.key) continue
   destroyMonitorWindows(entry.wins)
   monitorWindows.delete(mon)
@@ -1661,7 +1703,7 @@ index c9b00d7..ad89d83 100644
   }
   for (const mon of monitors) {
   try {
-@@ -218,21 +240,34 @@ const scheduleMonitorSync = () => {
+@@ -218,21 +241,34 @@ const scheduleMonitorSync = () => {
  const refreshWins = () => Promise.all([execAsync(["hyprctl", "clients", "-j"]), execAsync(["hyprctl", "monitors", "-j"])]).then(([co, mo]) => {
   try {
   const active = new Set<number>()
@@ -1700,7 +1742,7 @@ index c9b00d7..ad89d83 100644
  }
  let socketRetry = null
  const retrySocket = () => {
-@@ -279,7 +314,8 @@ const wireSocket = () => {
+@@ -279,7 +315,8 @@ const wireSocket = () => {
  
  const toggleHudTop = () => {
   hudOnTop = !hudOnTop
@@ -1710,7 +1752,7 @@ index c9b00d7..ad89d83 100644
   const L = hudOnTop ? Layer.TOP : Layer.BOTTOM
   for (const w of hudWins) {
   try { if (typeof w.set_layer === "function") w.set_layer(L); else w.layer = L }
-@@ -290,6 +326,29 @@ const toggleHudTop = () => {
+@@ -290,6 +327,29 @@ const toggleHudTop = () => {
   if (!hudOnTop) refreshWins()
  }
  
@@ -1740,7 +1782,7 @@ index c9b00d7..ad89d83 100644
  
  
  
-@@ -304,6 +363,8 @@ App.start({
+@@ -304,6 +364,8 @@ App.start({
   reply("ok")
   } else if (request === "apps-menu") {
   try { openAppsMenu(); reply("ok") } catch (e) { print(e); reply("err") }
@@ -1749,7 +1791,24 @@ index c9b00d7..ad89d83 100644
   } else if (request === "player") {
   try { togglePlayer() } catch (e) { print(e) }
   reply("ok")
-@@ -340,8 +401,8 @@ App.start({
+@@ -316,6 +378,16 @@ App.start({
+  } else if (request === "notif-hud") {
+  try { toggleNotifHud() } catch (e) { print(e) }
+  reply("ok")
++ } else if (request === "notif-dnd" || request.startsWith("notif-dnd ")) {
++ const arg = request.slice(9).trim().toLowerCase()
++ if (arg === "status") { reply(cfgBool("notifDnd") ? "on" : "off") }
++ else {
++ const next = arg === "on" ? true : arg === "off" ? false : !cfgBool("notifDnd")
++ setCfg("notifDnd", next)
++ if (next) { try { notifClearPopups() } catch (e) { print(e) } }
++ try { showToast(next ? "NOTIFICACIONES: OFF (DND)" : "NOTIFICACIONES: ON") } catch {}
++ reply(next ? "on" : "off")
++ }
+  } else if (request === "dismiss-notifs") {
+  try {
+  const nd = AstalNotifd.get_default()
+@@ -340,8 +412,8 @@ App.start({
   } else if (request.startsWith("modal ")) {
   try { toggleModal(request.slice(6).trim()) } catch (e) { print(e) }
   reply("ok")
@@ -1760,7 +1819,7 @@ index c9b00d7..ad89d83 100644
   reply("ok")
   } else if (request.startsWith("record-start")) {
   try {
-@@ -353,6 +414,10 @@ App.start({
+@@ -353,6 +425,10 @@ App.start({
   } else if (request === "record-stop") {
   try { setRecording(false) } catch (e) { print(e) }
   reply("ok")
@@ -1771,7 +1830,7 @@ index c9b00d7..ad89d83 100644
   } else if (request === "toggle-hud") {
   try {
  
-@@ -418,6 +483,7 @@ App.start({
+@@ -418,6 +494,7 @@ App.start({
   ToastWindow()
   CModalWindows()
   AppsMenuWindow()

@@ -10,6 +10,7 @@ cfg["animWheel"] = true
 cfg["snd"] = true
 cfg["sndNotif"] = true
 cfg["sndNotifFile"] = ""
+cfg["notifDnd"] = true
 cfg["sndWheel"] = true
 cfg["sndWheelStart"] = ""
 cfg["sndWheelActive"] = ""
